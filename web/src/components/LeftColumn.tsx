@@ -1,128 +1,13 @@
-// Coluna esquerda: biblioteca de pecas, arvore da estrutura e lista de materiais.
+// Coluna esquerda, abaixo do catalogo (Catalog.tsx): arvore da estrutura e lista
+// de materiais.
 
 import { Plus, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
-import { categoryLabel, categorySlot, mountBaseName, terminalOptions } from "../categories";
-import { removeBodyOps, removeJointOps, removeMountOps, uniqueName, type Op } from "../state/ops";
+import { categorySlot, endpointOptions } from "../categories";
+import { addWireOp, removeBodyOps, removeJointOps, removeMountOps, uniqueName, type Op } from "../state/ops";
 import { useStore } from "../state/store";
-import type { Part, Robot, Selection } from "../types";
+import type { Selection } from "../types";
 import { num } from "../units";
 import { ICON, IconButton, Panel } from "./ui";
-
-export const PART_MIME = "application/x-bancada-part";
-
-export function newMount(robot: Robot, part: Part, body: string, xyz: string[]) {
-  const names = (robot.mounts ?? []).map((m) => m.name);
-  return { name: uniqueName(names, mountBaseName(part.category)), part: part.id, body, pose: { xyz } };
-}
-
-export function Palette() {
-  const { state, dispatch } = useStore();
-  const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<string | null>(null);
-  const robot = state.doc?.robot;
-
-  const groups = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const shown = state.parts.filter(
-      (p) => !q || `${p.id} ${p.model} ${p.manufacturer} ${categoryLabel(p.category)}`.toLowerCase().includes(q),
-    );
-    const byCategory = new Map<string, Part[]>();
-    for (const p of shown) byCategory.set(p.category, [...(byCategory.get(p.category) ?? []), p]);
-    return [...byCategory.entries()].sort(([a], [b]) => categoryLabel(a).localeCompare(categoryLabel(b)));
-  }, [state.parts, query]);
-
-  // Corpo de destino: o corpo selecionado, ou o corpo da montagem selecionada.
-  const sel = state.selection;
-  const target =
-    sel?.kind === "body" ? sel.name : sel?.kind === "mount" ? robot?.mounts?.find((m) => m.name === sel.name)?.body : undefined;
-  const part = state.parts.find((p) => p.id === picked);
-  const targetBody = robot?.bodies.find((b) => b.name === target);
-
-  const add = () => {
-    if (!robot || !part || !targetBody) return;
-    // Sem arrastar nao ha ponto de soltura: a peca entra no centro do corpo.
-    const mount = newMount(robot, part, targetBody.name, targetBody.pose?.xyz ?? ["0 mm", "0 mm", "0 mm"]);
-    dispatch({
-      type: "edit",
-      label: `montar ${part.model}`,
-      ops: [{ op: "add", entity: "mount", value: mount }],
-      select: { kind: "mount", name: mount.name },
-    });
-  };
-
-  return (
-    <Panel title="Peças" testId="palette" className="palette">
-      <input
-        className="input"
-        type="search"
-        placeholder="Buscar por modelo, fabricante ou categoria"
-        aria-label="Buscar peças"
-        value={query}
-        data-testid="palette-search"
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      <div className="palette-list">
-        {groups.length === 0 && <p className="muted">Nenhuma peça encontrada.</p>}
-        {groups.map(([category, parts]) => (
-          <div key={category} className="palette-group">
-            <h3>
-              <i className="swatch" style={{ background: `var(--cat-${categorySlot(category)})` }} />
-              {categoryLabel(category)}
-            </h3>
-            {parts.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={p.id === picked ? "part picked" : "part"}
-                draggable
-                aria-pressed={p.id === picked}
-                data-testid={`part-${p.id}`}
-                onClick={() => setPicked(p.id)}
-                onDragStart={(e) => {
-                  e.dataTransfer.setData(PART_MIME, p.id);
-                  e.dataTransfer.setData("text/plain", p.id);
-                  e.dataTransfer.effectAllowed = "copy";
-                  setPicked(p.id);
-                }}
-              >
-                <span className="part-model" title={p.model}>
-                  {p.model}
-                </span>
-                <span className="part-meta">
-                  <span>{p.manufacturer}</span>
-                  <span>{p.mass === null ? "massa não informada" : `${num(p.mass * 1000, 0)} g`}</span>
-                  <span>{p.price ? `${p.price.currency} ${num(p.price.value, 2)}` : "sem preço"}</span>
-                  {p.review_status !== "aprovado" && <span className="tag warn">não revisada</span>}
-                </span>
-              </button>
-            ))}
-          </div>
-        ))}
-      </div>
-      <div className="palette-foot">
-        <button
-          type="button"
-          className="button"
-          disabled={!part || !targetBody}
-          data-testid="add-part"
-          onClick={add}
-        >
-          Adicionar ao corpo selecionado
-        </button>
-        <p className="muted small">
-          {!robot
-            ? "Abra ou crie um robô para montar peças."
-            : !part
-              ? "Escolha uma peça, ou arraste-a para um corpo na vista 3D."
-              : !targetBody
-                ? "Selecione um corpo na estrutura ou na vista 3D."
-                : `${part.model} entra no centro de ${targetBody.name}.`}
-        </p>
-      </div>
-    </Panel>
-  );
-}
 
 function TreeGroup(props: {
   title: string;
@@ -235,12 +120,10 @@ export function Tree() {
   };
 
   const addWire = () => {
-    const ends = terminalOptions(robot, state.parts);
+    const ends = endpointOptions(robot, state.parts);
     if (ends.length < 2) return;
-    edit("adicionar fio", [{ op: "add", entity: "wire", value: { a: ends[0], b: ends[1] } }], {
-      kind: "wire",
-      name: String(wires.length),
-    });
+    const { op, id } = addWireOp(robot, ends[0], ends[1]);
+    edit("adicionar fio", [op], { kind: "wire", name: id });
   };
 
   return (
@@ -277,7 +160,7 @@ export function Tree() {
         title="Fios"
         kind="wire"
         addLabel="Adicionar fio"
-        items={wires.map((w, i) => ({ name: String(i), label: `${w.a} - ${w.b}` }))}
+        items={wires.map((w) => ({ name: w.id, label: `${w.a} - ${w.b}`, detail: w.id }))}
         onAdd={addWire}
         onRemove={(name) => edit("remover fio", [{ op: "remove", entity: "wire", name }])}
       />

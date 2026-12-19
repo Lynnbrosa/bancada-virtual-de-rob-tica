@@ -5,27 +5,38 @@
 
 import { Edges, Html, OrbitControls, TransformControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { RotateCcw, RotateCw, X } from "lucide-react";
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
-import { categoryLabel, categorySlot } from "../categories";
+import { errorsOf } from "../api";
+import { categoryLabel, categorySlot, mountTypeLabel } from "../categories";
+import { refit, type FitTarget } from "../fit";
+import { partSolids, placementMatrix } from "../partGeometry";
 import { frameAtCursor, useCursor, useSim } from "../sim";
-import { useStore } from "../state/store";
+import { structureKey, useStore } from "../state/store";
 import { useTheme, type Theme } from "../theme";
-import type { Geom, Scene, SceneMount } from "../types";
-import { bodyLocalToRobot, mmVec, mulVec, num, parsePose, type Vec3 } from "../units";
-import { newMount, PART_MIME } from "./LeftColumn";
+import type { Geom, Mount, MountPointInfo, Part, Scene } from "../types";
+import { bodyLocalToRobot, mmVec, mountLocal, mulVec, num, parsePose, type Vec3 } from "../units";
+import { newMount, PART_MIME, usePlaceByFit } from "./Catalog";
+import { ICON, IconButton } from "./ui";
 
 // Tem que valer antes de criar camera e controles: z e o "para cima".
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
 
 const MARKER_RADIUS = 0.008;
 const DRAG_PIXELS = 4;
+// Soltar uma peca a ate esta distancia (na tela) de um ponto de fixacao pede o
+// encaixe nesse ponto. E distancia de mira, nao uma cota do robo.
+const SNAP_PIXELS = 36;
 
 // Um clique numa seta do gizmo tambem chega a cena como clique: sem isto ele
 // trocaria ou limparia a selecao.
 let gizmoReleasedAt = -Infinity;
 const gizmoJustReleased = () => performance.now() - gizmoReleasedAt < 300;
 const E2E = new URLSearchParams(location.search).has("e2e");
+// Arestas e pontos de fixacao sao so desenho: nao entram na mira do ponteiro.
+// (Sem isto uma linha conta como atingida a ate 1 m do raio e rouba o clique.)
+const noRaycast = () => null;
 
 function quat(q: number[]): THREE.Quaternion {
   return new THREE.Quaternion(q[1], q[2], q[3], q[0]);
@@ -111,56 +122,182 @@ function Ground({ geom, theme }: { geom: Geom; theme: Theme }) {
   );
 }
 
-function Marker(props: {
-  mount: SceneMount;
-  model: string;
-  theme: Theme;
-  selected: boolean;
-  register: (key: string, object: THREE.Object3D | null) => void;
-  onSelect: () => void;
-}) {
-  const [hover, setHover] = useState(false);
-  const color = props.theme.categories[categorySlot(props.mount.category) - 1];
+// Onde a montagem fica dentro do grupo do seu corpo.
+interface Local {
+  pos: Vec3;
+  quat: THREE.Quaternion;
+}
+
+// Ponto de fixacao desenhado no seu referencial: um anel no plano do ponto e uma
+// haste no sentido do Z (para fora da peca). No circulo de furos, um disco por
+// furo, o primeiro em +X. Sem teste de profundidade: aparece mesmo dentro do corpo.
+function PointGizmo(props: { info: MountPointInfo; target: FitTarget; theme: Theme; active: boolean; label: boolean }) {
+  const { info, theme } = props;
+  const matrix = useMemo(() => placementMatrix(info.at), [info]);
+  const circle = info.type === "circulo_de_furos" && info.circle_diameter !== null;
+  const radius = circle ? info.circle_diameter! / 2 : info.diameter !== null ? info.diameter / 2 + 0.001 : 0.004;
+  const hole = Math.max((info.hole_diameter ?? 0) / 2, 0.0015);
+  const holes = circle ? Array.from({ length: info.count ?? 0 }, (_, k) => (2 * Math.PI * k) / (info.count ?? 1)) : [];
+  const material = (
+    <meshBasicMaterial
+      color={props.active ? theme.categories[1] : theme.accent}
+      depthTest={false}
+      transparent
+      side={THREE.DoubleSide}
+    />
+  );
   return (
-    <group position={props.mount.pos as Vec3} ref={(o) => props.register(`mount:${props.mount.name}`, o)}>
-      {props.selected && (
-        <mesh renderOrder={8} scale={1.7}>
-          <sphereGeometry args={[MARKER_RADIUS, 20, 12]} />
-          <meshBasicMaterial color={props.theme.accent} depthTest={false} transparent />
+    <group matrix={matrix} matrixAutoUpdate={false} userData={{ fitPoint: props.target }}>
+      <mesh renderOrder={12} raycast={noRaycast}>
+        <ringGeometry args={[radius, radius + (props.active ? 0.0016 : 0.0009), 48]} />
+        {material}
+      </mesh>
+      {holes.map((angle) => (
+        <mesh key={angle} renderOrder={12} raycast={noRaycast} position={[radius * Math.cos(angle), radius * Math.sin(angle), 0]}>
+          <circleGeometry args={[hole, 16]} />
+          {material}
         </mesh>
-      )}
-      {/* Anel na cor do fundo: separa o marcador do cinza do corpo. */}
-      <mesh renderOrder={9} scale={1.28}>
-        <sphereGeometry args={[MARKER_RADIUS, 20, 12]} />
-        <meshBasicMaterial color={props.theme.markerRing} depthTest={false} transparent />
+      ))}
+      <mesh renderOrder={12} raycast={noRaycast} position={[0, 0, 0.006]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[0.0004, 0.0004, 0.012, 8]} />
+        {material}
       </mesh>
-      {/* Sem teste de profundidade: a peca aparece mesmo dentro do corpo. */}
-      <mesh
-        renderOrder={10}
-        userData={{ mount: props.mount.name }}
-        onClick={(e) => {
-          if (e.delta > DRAG_PIXELS || gizmoJustReleased()) return;
-          e.stopPropagation();
-          props.onSelect();
-        }}
-        onPointerOver={() => setHover(true)}
-        onPointerOut={() => setHover(false)}
-      >
-        <sphereGeometry args={[MARKER_RADIUS, 20, 12]} />
-        <meshBasicMaterial color={color} depthTest={false} transparent />
-      </mesh>
-      {hover && (
-        <Html position={[0, 0, MARKER_RADIUS * 2]} center zIndexRange={[20, 10]} style={{ pointerEvents: "none" }}>
-          <div className="marker-label">
-            <strong>{props.mount.name}</strong>
-            <span>{props.model}</span>
-            <span>{categoryLabel(props.mount.category)}</span>
+      {props.label && (
+        <Html position={[0, 0, 0.014]} center zIndexRange={[20, 10]} style={{ pointerEvents: "none" }}>
+          <div className="marker-label" data-testid={`fit-point-${props.target.owner}.${info.name}`}>
+            <strong>
+              {props.target.owner}.{info.name}
+            </strong>
+            <span>{mountTypeLabel(info.type)}</span>
           </div>
         </Html>
       )}
     </group>
   );
 }
+
+// Uma peca montada: o corpo de reserva da peca (envelope) ou, sem ele, o
+// marcador. As arestas tambem sao desenhadas sem teste de profundidade, fracas,
+// para a peca continuar visivel quando esta dentro de um corpo.
+function MountedPart(props: {
+  mount: Mount;
+  part: Part | undefined;
+  local: Local;
+  theme: Theme;
+  selected: boolean;
+  showPoints: boolean;
+  activePoint: FitTarget | null;
+  register: (key: string, object: THREE.Object3D | null) => void;
+  onSelect: () => void;
+}) {
+  const { mount, part, theme } = props;
+  const [hover, setHover] = useState(false);
+  const category = part?.category ?? "";
+  const color = theme.categories[categorySlot(category) - 1];
+  const solids = part ? partSolids(part) : null;
+  const click = (e: { delta: number; stopPropagation: () => void }) => {
+    if (e.delta > DRAG_PIXELS || gizmoJustReleased()) return;
+    e.stopPropagation();
+    props.onSelect();
+  };
+  // O raio do ponteiro pode atravessar varias pecas: o rotulo e so da primeira.
+  const point = (e: { intersections: { object: THREE.Object3D }[] }) =>
+    setHover(e.intersections.find((hit) => hit.object.userData.mount)?.object.userData.mount === mount.name);
+  return (
+    <group
+      position={props.local.pos}
+      quaternion={props.local.quat}
+      ref={(o) => props.register(`mount:${mount.name}`, o)}
+      userData={{ mountGroup: mount.name, model: solids ? "corpo" : "marcador" }}
+    >
+      {solids ? (
+        <>
+          {solids.solids.map((geometry, i) => (
+            <mesh
+              key={i}
+              geometry={geometry}
+              dispose={null}
+              castShadow
+              userData={{ mount: mount.name }}
+              onClick={click}
+              onPointerMove={point}
+              onPointerOut={() => setHover(false)}
+            >
+              <meshStandardMaterial color={color} roughness={0.75} metalness={0.05} />
+            </mesh>
+          ))}
+          {solids.edges.map((geometry, i) => (
+            <group key={i}>
+              <lineSegments geometry={geometry} dispose={null} raycast={noRaycast}>
+                <lineBasicMaterial color={props.selected ? theme.accent : theme.edge} />
+              </lineSegments>
+              <lineSegments geometry={geometry} dispose={null} renderOrder={8} raycast={noRaycast}>
+                <lineBasicMaterial
+                  color={props.selected ? theme.accent : theme.edge}
+                  depthTest={false}
+                  transparent
+                  opacity={props.selected ? 0.9 : 0.22}
+                />
+              </lineSegments>
+            </group>
+          ))}
+        </>
+      ) : (
+        <>
+          {props.selected && (
+            <mesh renderOrder={8} scale={1.7}>
+              <sphereGeometry args={[MARKER_RADIUS, 20, 12]} />
+              <meshBasicMaterial color={theme.accent} depthTest={false} transparent />
+            </mesh>
+          )}
+          {/* Anel na cor do fundo: separa o marcador do cinza do corpo. */}
+          <mesh renderOrder={9} scale={1.28}>
+            <sphereGeometry args={[MARKER_RADIUS, 20, 12]} />
+            <meshBasicMaterial color={theme.markerRing} depthTest={false} transparent />
+          </mesh>
+          {/* Sem teste de profundidade: a peca aparece mesmo dentro do corpo. */}
+          <mesh
+            renderOrder={10}
+            userData={{ mount: mount.name, marker: true }}
+            onClick={click}
+            onPointerOver={() => setHover(true)}
+            onPointerOut={() => setHover(false)}
+          >
+            <sphereGeometry args={[MARKER_RADIUS, 20, 12]} />
+            <meshBasicMaterial color={color} depthTest={false} transparent />
+          </mesh>
+        </>
+      )}
+      {props.showPoints &&
+        (part?.geometry?.mounts ?? []).map((info) => {
+          const target: FitTarget = { kind: "mount", owner: mount.name, point: info.name };
+          const active = sameTarget(props.activePoint, target);
+          return (
+            <PointGizmo
+              key={info.name}
+              info={info}
+              target={target}
+              theme={theme}
+              active={active}
+              label={active || (props.selected && props.activePoint === null)}
+            />
+          );
+        })}
+      {hover && (
+        <Html position={[0, 0, MARKER_RADIUS * 2]} center zIndexRange={[20, 10]} style={{ pointerEvents: "none" }}>
+          <div className="marker-label">
+            <strong>{mount.name}</strong>
+            <span>{part?.model ?? mount.part}</span>
+            <span>{categoryLabel(category)}</span>
+          </div>
+        </Html>
+      )}
+    </group>
+  );
+}
+
+const sameTarget = (a: FitTarget | null, b: FitTarget) =>
+  a !== null && a.kind === b.kind && a.owner === b.owner && a.point === b.point;
 
 interface Pending {
   kind: "body" | "mount";
@@ -174,6 +311,7 @@ function SceneView(props: {
   theme: Theme;
   bridge: React.MutableRefObject<Bridge | null>;
   fitKey: number;
+  activePoint: FitTarget | null;
 }) {
   const { scene, showSim, theme } = props;
   const { state, dispatch } = useStore();
@@ -188,6 +326,35 @@ function SceneView(props: {
   const [target, setTarget] = useState<THREE.Object3D | null>(null);
   const sel = state.selection;
   const robot = state.doc?.robot;
+
+  // Pose de cada montagem no referencial do seu corpo, a partir do documento (o
+  // servidor so devolve a posicao). Unidade que a interface nao le: fica a posicao
+  // da ultima cena valida, sem rotacao.
+  const locals = useMemo(() => {
+    const out = new Map<string, Local>();
+    for (const mount of robot?.mounts ?? []) {
+      const body = parsePose(robot?.bodies.find((b) => b.name === mount.body)?.pose);
+      const pose = parsePose(mount.pose);
+      if (body && pose) {
+        const local = mountLocal(body, pose);
+        const r = local.rot;
+        const basis = new THREE.Matrix4().makeBasis(
+          new THREE.Vector3(r[0][0], r[1][0], r[2][0]),
+          new THREE.Vector3(r[0][1], r[1][1], r[2][1]),
+          new THREE.Vector3(r[0][2], r[1][2], r[2][2]),
+        );
+        out.set(mount.name, { pos: local.xyz, quat: new THREE.Quaternion().setFromRotationMatrix(basis) });
+      } else {
+        const known = scene.mounts.find((m) => m.name === mount.name);
+        if (known) out.set(mount.name, { pos: known.pos as Vec3, quat: new THREE.Quaternion() });
+      }
+    }
+    return out;
+  }, [robot, scene]);
+  // Durante o arrasto de uma peca que tem pontos de fixacao, todos os pontos da
+  // cena aparecem: sao os destinos possiveis.
+  const dragged = state.parts.find((p) => p.id === state.dragPart);
+  const offering = props.editable && (dragged?.geometry?.mounts.length ?? 0) > 0;
 
   props.bridge.current = { camera: three.camera, scene: three.scene, canvas: three.gl.domElement };
   // Gancho do teste automatico (so com ?e2e na URL): deixa o teste achar na tela
@@ -227,7 +394,7 @@ function SceneView(props: {
   useEffect(() => {
     const key = sel && (sel.kind === "body" || sel.kind === "mount") ? `${sel.kind}:${sel.name}` : null;
     setTarget(props.editable && key ? (objects.current.get(key) ?? null) : null);
-  }, [sel, props.editable, scene]);
+  }, [sel, props.editable, scene, locals]);
 
   useFrame(() => {
     const poses = showSim ? (frameAtCursor()?.poses ?? scene.rest) : scene.rest;
@@ -299,7 +466,7 @@ function SceneView(props: {
       if (!pose) return refuse(`não sei ler as unidades da pose de ${body.name}; edite pelo inspetor`);
       const p = target.position;
       // Clique sem arrasto: nada mudou, nada entra no registro.
-      const was = scene.mounts.find((m) => m.name === pending.name)?.pos;
+      const was = locals.get(pending.name)?.pos;
       if (was && Math.hypot(p.x - was[0], p.y - was[1], p.z - was[2]) < 1e-5) return;
       dispatch({
         type: "edit",
@@ -337,12 +504,18 @@ function SceneView(props: {
             userData={{ bodyGroup: name }}
             position={[rest[0], rest[1], rest[2]]}
             onClick={(e) => {
-              // Uma montagem no mesmo raio tem preferencia: ela pode estar dentro do corpo.
               // Soltar depois de arrastar (girar a camera, puxar o gizmo) nao e clique.
               if (e.delta > DRAG_PIXELS || gizmoJustReleased()) return;
-              if (e.intersections.some((hit) => hit.object.userData.mount)) return;
+              // Um marcador no mesmo raio tem preferencia: ele e desenhado por cima.
+              if (e.intersections.some((hit) => hit.object.userData.marker)) return;
               e.stopPropagation();
-              dispatch({ type: "select", selection: { kind: "body", name } });
+              // Segundo clique no corpo ja selecionado: passa para a peca que esta
+              // por baixo, dentro dele (a bateria dentro do chassi, por exemplo).
+              const inside = selected ? e.intersections.find((hit) => hit.object.userData.mount) : undefined;
+              dispatch({
+                type: "select",
+                selection: inside ? { kind: "mount", name: inside.object.userData.mount } : { kind: "body", name },
+              });
             }}
           >
             {scene.geoms
@@ -355,19 +528,41 @@ function SceneView(props: {
                   edge={selected ? theme.accent : theme.edge}
                 />
               ))}
-            {scene.mounts
-              .filter((m) => m.body === name)
-              .map((m) => (
-                <Marker
-                  key={m.name}
-                  mount={m}
-                  model={state.parts.find((p) => p.id === m.part)?.model ?? m.part}
-                  theme={theme}
-                  selected={sel?.kind === "mount" && sel.name === m.name}
-                  register={register}
-                  onSelect={() => dispatch({ type: "select", selection: { kind: "mount", name: m.name } })}
-                />
-              ))}
+            {(robot?.mounts ?? [])
+              .filter((m) => m.body === name && locals.has(m.name))
+              .map((m) => {
+                const chosen = sel?.kind === "mount" && sel.name === m.name;
+                return (
+                  <MountedPart
+                    key={m.name}
+                    mount={m}
+                    part={state.parts.find((p) => p.id === m.part)}
+                    local={locals.get(m.name)!}
+                    theme={theme}
+                    selected={chosen}
+                    showPoints={offering || (chosen && !showSim)}
+                    activePoint={props.activePoint}
+                    register={register}
+                    onSelect={() => dispatch({ type: "select", selection: { kind: "mount", name: m.name } })}
+                  />
+                );
+              })}
+            {/* Pontos de fixacao do corpo (pecas da oficina): hoje a lista e vazia. */}
+            {(offering || (selected && !showSim)) &&
+              (state.bodyPoints[name] ?? []).map((bp) => {
+                const target: FitTarget = { kind: "body", owner: name, point: bp.info.name };
+                const active = sameTarget(props.activePoint, target);
+                return (
+                  <PointGizmo
+                    key={bp.info.name}
+                    info={bp.info}
+                    target={target}
+                    theme={theme}
+                    active={active}
+                    label={active || (selected && props.activePoint === null)}
+                  />
+                );
+              })}
           </group>
         );
       })}
@@ -425,7 +620,76 @@ function PoseReadout({ scene, showSim }: { scene: Scene; showSim: boolean }) {
   );
 }
 
-export function Viewport() {
+// Mensagem do ultimo encaixe e, para a montagem selecionada que entrou por
+// encaixe num circulo de furos, o controle de girar entre as posicoes.
+function FitBar() {
+  const { state, dispatch } = useStore();
+  const [busy, setBusy] = useState(false);
+  const robot = state.doc?.robot;
+  const sel = state.selection;
+  const mount = sel?.kind === "mount" ? robot?.mounts?.find((m) => m.name === sel.name) : undefined;
+  const remembered = mount ? state.fits[mount.name] : undefined;
+  const memo = remembered && JSON.stringify(mount!.pose) === remembered.pose ? remembered : undefined;
+  const message = state.fitMessage;
+
+  const turn = async (step: number) => {
+    if (!robot || !mount || !memo || busy) return;
+    setBusy(true);
+    try {
+      const position = (memo.position + step + memo.positions) % memo.positions;
+      const outcome = await refit(robot, state.bodyPoints, mount.part, memo, position);
+      if (!outcome.ok) {
+        dispatch({ type: "fit-message", message: { ok: false, text: `Não foi possível girar ${mount.name}: ${outcome.reason}` } });
+        return;
+      }
+      dispatch({
+        type: "edit",
+        label: `girar o encaixe de ${mount.name}`,
+        ops: [{ op: "set", entity: "mount", name: mount.name, path: ["pose"], value: outcome.pose }],
+      });
+      dispatch({ type: "fit-memo", mount: mount.name, memo: outcome.memo });
+    } catch (exc) {
+      dispatch({ type: "notice", errors: errorsOf(exc) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!message && !(memo && memo.positions > 1)) return null;
+  return (
+    <>
+      {message && (
+        <div
+          className={message.ok ? "fit-note" : "fit-note bad"}
+          role={message.ok ? "status" : "alert"}
+          data-testid="fit-message"
+          data-ok={message.ok}
+        >
+          <span>{message.text}</span>
+          <IconButton label="Fechar a mensagem" onClick={() => dispatch({ type: "fit-message", message: null })}>
+            <X {...ICON} />
+          </IconButton>
+        </div>
+      )}
+      {mount && memo && memo.positions > 1 && (
+        <div className="fit-note" data-testid="fit-positions" data-position={memo.position} data-positions={memo.positions}>
+          <span>
+            {mount.name}.{memo.moving} em {memo.fixed.owner}.{memo.fixed.point}: posição {memo.position + 1} de{" "}
+            {memo.positions}
+          </span>
+          <IconButton label="Girar para a posição anterior" disabled={busy} testId="fit-prev" onClick={() => turn(-1)}>
+            <RotateCcw {...ICON} />
+          </IconButton>
+          <IconButton label="Girar para a posição seguinte" disabled={busy} testId="fit-next" onClick={() => turn(1)}>
+            <RotateCw {...ICON} />
+          </IconButton>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function Viewport({ hidden = false }: { hidden?: boolean }) {
   const { state, dispatch } = useStore();
   const s = useSim();
   const theme = useTheme();
@@ -433,12 +697,19 @@ export function Viewport() {
   const [fitKey, setFitKey] = useState(0);
   const hadScene = useRef(false);
   const [over, setOver] = useState(false);
+  const [activePoint, setActivePoint] = useState<FitTarget | null>(null);
   const downAt = useRef<[number, number] | null>(null);
+  const placeByFit = usePlaceByFit();
 
   const showSim = state.view === "sim" && s.scene !== null && s.frames.length > 0;
   const scene = showSim ? s.scene : (state.check?.scene ?? null);
-  const stale = !showSim && (state.errors.length > 0 || state.checkedRevision !== state.revision);
-  const editable = !showSim && !stale;
+  // A cena guarda corpos, juntas e piso. Enquanto essa parte do documento e a
+  // mesma da ultima cena valida, da para desenhar e arrastar, mesmo com erro em
+  // outro lugar (peca recem montada ainda sem fios); as montagens saem do documento.
+  const structure = useMemo(() => (state.doc ? structureKey(state.doc) : ""), [state.doc]);
+  const current = state.check !== null && structure === state.checkedStructure;
+  const stale = !showSim && !current;
+  const editable = !showSim && current;
 
   useEffect(() => {
     const has = state.check !== null;
@@ -446,35 +717,66 @@ export function Viewport() {
     hadScene.current = has;
   }, [state.check]);
 
-  const drop = (event: React.DragEvent) => {
+  // Ponto de fixacao desenhado mais perto do ponteiro, dentro da distancia de mira.
+  const nearestPoint = (clientX: number, clientY: number): FitTarget | null => {
+    const b = bridge.current;
+    if (!b) return null;
+    const box = b.canvas.getBoundingClientRect();
+    let best: FitTarget | null = null;
+    let bestDistance = SNAP_PIXELS;
+    const world = new THREE.Vector3();
+    b.scene.traverse((object) => {
+      const target = object.userData.fitPoint as FitTarget | undefined;
+      if (!target) return;
+      object.updateWorldMatrix(true, false);
+      world.setFromMatrixPosition(object.matrixWorld).project(b.camera);
+      if (world.z > 1) return; // atras da camera
+      const x = box.left + ((world.x + 1) / 2) * box.width;
+      const y = box.top + ((1 - world.y) / 2) * box.height;
+      const distance = Math.hypot(x - clientX, y - clientY);
+      if (distance < bestDistance) {
+        best = target;
+        bestDistance = distance;
+      }
+    });
+    return best;
+  };
+
+  const drop = async (event: React.DragEvent) => {
     event.preventDefault();
     setOver(false);
+    setActivePoint(null);
     const partId = event.dataTransfer.getData(PART_MIME) || event.dataTransfer.getData("text/plain");
+    const { clientX, clientY } = event;
     const part = state.parts.find((p) => p.id === partId);
     const robot = state.doc?.robot;
     const b = bridge.current;
     const refuse = (message: string) => dispatch({ type: "notice", errors: [{ where: "vista 3D", message }] });
+    dispatch({ type: "drag-part", part: null });
     if (!part || !robot || !b) return;
-    if (!editable) return refuse("solte peças com o projeto válido e fora da reprodução da simulação");
+    if (!editable) return refuse("solte peças com a estrutura válida e fora da reprodução da simulação");
+
+    // Perto de um ponto de fixacao: encaixe. O servidor diz se serve e onde fica.
+    const near = (part.geometry?.mounts.length ?? 0) > 0 ? nearestPoint(clientX, clientY) : null;
+    if (near) return placeByFit(part, near);
+
     const box = b.canvas.getBoundingClientRect();
-    const ndc = new THREE.Vector2(
-      ((event.clientX - box.left) / box.width) * 2 - 1,
-      -((event.clientY - box.top) / box.height) * 2 + 1,
-    );
+    const ndc = new THREE.Vector2(((clientX - box.left) / box.width) * 2 - 1, -((clientY - box.top) / box.height) * 2 + 1);
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc, b.camera);
     const hit = ray.intersectObjects(b.scene.children, true).find((h) => h.object.userData.body);
-    if (!hit) return refuse("solte a peça em cima de um corpo");
+    if (!hit) return refuse("solte a peça em cima de um corpo ou perto de um ponto de fixação");
     const name = hit.object.userData.body as string;
     let group: THREE.Object3D | null = hit.object;
     while (group && group.userData.bodyGroup !== name) group = group.parent;
     const body = robot.bodies.find((x) => x.name === name);
     const pose = parsePose(body?.pose);
     if (!group || !body) return;
-    if (!pose) return refuse(`não sei ler as unidades da pose de ${name}; use o botão da biblioteca`);
+    if (!pose) return refuse(`não sei ler as unidades da pose de ${name}; use o botão do catálogo`);
     // Ponto de soltura: mundo -> referencial do corpo -> referencial do robo em repouso.
     const local = group.worldToLocal(hit.point.clone());
-    const mount = newMount(robot, part, name, mmVec(bodyLocalToRobot(pose, [local.x, local.y, local.z])));
+    const mount = newMount(robot, part, name, { xyz: mmVec(bodyLocalToRobot(pose, [local.x, local.y, local.z])) });
+    dispatch({ type: "fit-message", message: null });
     dispatch({
       type: "edit",
       label: `montar ${part.model}`,
@@ -487,17 +789,25 @@ export function Viewport() {
     <div
       className={`viewport${stale ? " stale" : ""}${over ? " over" : ""}`}
       data-testid="viewport"
+      role="tabpanel"
+      aria-label="Vista 3D"
+      hidden={hidden}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes(PART_MIME)) {
           e.preventDefault();
           e.dataTransfer.dropEffect = "copy";
           setOver(true);
+          const near = nearestPoint(e.clientX, e.clientY);
+          setActivePoint((was) => (near === null ? null : was && sameTarget(was, near) ? was : near));
         }
       }}
       onPointerDownCapture={(e) => {
         downAt.current = [e.clientX, e.clientY];
       }}
-      onDragLeave={() => setOver(false)}
+      onDragLeave={() => {
+        setOver(false);
+        setActivePoint(null);
+      }}
       onDrop={drop}
     >
       {scene ? (
@@ -515,15 +825,26 @@ export function Viewport() {
                 dispatch({ type: "select", selection: null });
               }}
             >
-              <SceneView scene={scene} showSim={showSim} editable={editable} theme={theme} bridge={bridge} fitKey={fitKey} />
+              <SceneView
+                scene={scene}
+                showSim={showSim}
+                editable={editable}
+                theme={theme}
+                bridge={bridge}
+                fitKey={fitKey}
+                activePoint={activePoint}
+              />
             </Canvas>
           </Boundary>
           <PoseReadout scene={scene} showSim={showSim} />
-          {stale && state.errors.length > 0 && (
-            <p className="viewport-badge" data-testid="stale-badge">
-              Mostrando a última versão válida
-            </p>
-          )}
+          <div className="viewport-notes">
+            {stale && state.errors.length > 0 && (
+              <p className="viewport-badge" data-testid="stale-badge">
+                Mostrando a última versão válida
+              </p>
+            )}
+            <FitBar />
+          </div>
         </>
       ) : (
         <p className="viewport-message">

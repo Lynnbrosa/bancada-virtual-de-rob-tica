@@ -42,7 +42,10 @@ export interface Mount {
   drives_joint?: string | null;
 }
 
+// Fio da versao 2 do documento: id estavel e pontas "montagem.pino" (ou
+// "montagem.terminal" em peca sem pinos).
 export interface Wire {
+  id: string;
   a: string;
   b: string;
 }
@@ -81,6 +84,92 @@ export interface Part {
   mass: number | null;
   price: { value: number; currency: string } | null;
   specs: { name: string; value: number; unit: string; confidence: string }[];
+  geometry: PartGeometry | null;
+}
+
+// Referencial em SI: origem (m) e as colunas X, Y, Z da rotacao, escritos no
+// referencial da peca (ou do corpo, para ponto de fixacao de corpo).
+export interface Placement {
+  pos: number[];
+  x: number[];
+  y: number[];
+  z: number[];
+}
+
+// Caixa: centrada em X e Y do `at`, cresce em +Z. Cilindro: eixo em +Z do `at`,
+// de z = 0 a z = length; `flat` (eixo D) e a distancia da face do chanfro ao lado
+// oposto, com o chanfro do lado +X.
+export type EnvelopeShape =
+  | { shape: "box"; name: string | null; at: Placement; size: number[] }
+  | { shape: "cylinder"; name: string | null; at: Placement; diameter: number; length: number; flat: number | null };
+
+export interface MountPointInfo {
+  name: string;
+  type: "eixo_d" | "furo_d" | "circulo_de_furos" | "face";
+  at: Placement;
+  diameter: number | null;
+  flat: number | null;
+  length: number | null;
+  count: number | null;
+  circle_diameter: number | null;
+  hole: string | null;
+  thread: string | null;
+  hole_diameter: number | null;
+}
+
+export interface PinInfo {
+  name: string;
+  terminal: string | null;
+  role: "alimentacao" | "terra" | "motor" | "pwm" | "encoder" | "i2c" | "sinal";
+  direction: "entrada" | "saida" | "bidirecional" | "passivo";
+  voltage_min: number | null;
+  voltage_max: number | null;
+  required: boolean;
+}
+
+export interface PartGeometry {
+  frame: string | null;
+  envelope: EnvelopeShape[];
+  mounts: MountPointInfo[];
+  pins: PinInfo[];
+  model: { source_url: string; license: string; redistributable: boolean } | null;
+}
+
+// Ponto de fixacao de um corpo (pecas da oficina de CAD, etapa seguinte). `info`
+// e o ponto em SI no referencial do corpo, no mesmo formato dos pontos das pecas
+// da biblioteca: serve para desenhar e para achar o ponto mais perto. `point` e o
+// documento do ponto como o servidor o valida (MountPoint, com fonte): vai
+// inteiro no pedido de encaixe. A interface nao deriva um do outro.
+export interface BodyMountPoint {
+  info: MountPointInfo;
+  point: Json;
+}
+
+export interface Finding {
+  severity: "erro" | "aviso";
+  rule: "tensao" | "polaridade" | "saida_em_saida" | "pino_obrigatorio" | "ligacao";
+  message: string;
+  wires: string[];
+  pins: string[];
+}
+
+export interface WiringResult {
+  findings: Finding[];
+  unchecked: string[];
+  wires: Wire[];
+}
+
+export interface FitEnd {
+  part?: string;
+  name?: string;
+  point?: Json;
+}
+
+export interface FitResult {
+  ok: boolean;
+  reason: string;
+  positions: number;
+  pose: { xyz: number[]; rpy: number[] } | null;
 }
 
 export interface Geom {

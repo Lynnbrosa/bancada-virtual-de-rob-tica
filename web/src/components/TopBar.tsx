@@ -123,9 +123,37 @@ export function useProjectActions() {
     sim.reset();
     dispatch({ type: "edit", label, ops: [{ op: "load", doc }], select: null });
   };
-  const withRobot = (robot: Robot, label: string) =>
+  // Todo robo entra na versao 2: cada fio com id e, onde a peca tem pinos, com as
+  // pontas em pinos. So aqui, na entrada: o servidor renumera os ids ao expandir,
+  // e depois de carregado o id de um fio nao muda mais.
+  const normalised = async (robot: Robot): Promise<Robot> => {
+    const wires = robot.wires ?? [];
+    let next = wires;
+    if (wires.length > 0 && (robot.schema_version !== 2 || wires.some((w) => !w.id))) {
+      try {
+        next = await api.expandWires(robot);
+      } catch {
+        // Documento que o servidor nao le (peca fora da biblioteca, por exemplo):
+        // so os ids, e o erro aparece na validacao.
+        const taken = new Set(wires.map((w) => w.id).filter(Boolean));
+        let n = 0;
+        next = wires.map((w) => {
+          if (w.id) return w;
+          do n += 1;
+          while (taken.has(`w${n}`));
+          return { ...w, id: `w${n}` };
+        });
+      }
+    }
+    return { ...robot, schema_version: 2, wires: next };
+  };
+  const withRobot = async (robot: Robot, label: string) =>
     load(
-      { robot, scenario: state.doc?.scenario ?? defaultScenario(), mission: state.doc?.mission ?? defaultMission() },
+      {
+        robot: await normalised(robot),
+        scenario: state.doc?.scenario ?? defaultScenario(),
+        mission: state.doc?.mission ?? defaultMission(),
+      },
       label,
     );
 
@@ -135,7 +163,11 @@ export function useProjectActions() {
       try {
         const project = await api.project(name);
         load(
-          { robot: project.robot, scenario: project.scenario ?? defaultScenario(), mission: project.mission ?? defaultMission() },
+          {
+            robot: await normalised(project.robot),
+            scenario: project.scenario ?? defaultScenario(),
+            mission: project.mission ?? defaultMission(),
+          },
           `abrir ${name}`,
         );
       } catch (exc) {
@@ -146,7 +178,7 @@ export function useProjectActions() {
       try {
         const document = await api.importText(await file.text());
         // O arquivo pode ser um robo, um cenario ou uma missao.
-        if (Array.isArray(document.bodies)) withRobot(document as unknown as Robot, `importar ${file.name}`);
+        if (Array.isArray(document.bodies)) await withRobot(document as unknown as Robot, `importar ${file.name}`);
         else if (!state.doc) throw new Error("abra ou importe um robô antes de importar cenário ou missão");
         else if (document.world) load({ ...state.doc, scenario: document as Json }, `importar cenário ${file.name}`);
         else load({ ...state.doc, mission: document as Json }, `importar missão ${file.name}`);
@@ -269,8 +301,8 @@ export function TopBar() {
       {wheeled && (
         <WheeledDialog
           onClose={() => setWheeled(false)}
-          onCreate={(robot) => {
-            actions.withRobot(robot, "novo robô de rodas");
+          onCreate={async (robot) => {
+            await actions.withRobot(robot, "novo robô de rodas");
             setWheeled(false);
           }}
         />

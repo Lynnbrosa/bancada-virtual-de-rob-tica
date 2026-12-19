@@ -1,6 +1,6 @@
 // Inspetor: os campos do item selecionado. Cada confirmacao vira uma operacao.
 
-import { terminalOptions } from "../categories";
+import { endpointOptions } from "../categories";
 import type { Entity, Op, Path } from "../state/ops";
 import { useStore } from "../state/store";
 import type { Body, Geometry, Joint, Mount, Pose, Robot, Wire } from "../types";
@@ -241,11 +241,11 @@ export function Inspector() {
     );
   }
 
-  const wire = (robot.wires ?? [])[Number(sel.name)] as Wire | undefined;
+  const wire = (robot.wires ?? []).find((w) => w.id === sel.name) as Wire | undefined;
   if (!wire) return null;
-  const ends = terminalOptions(robot, state.parts).map((e) => ({ value: e, label: e }));
+  const ends = endpointOptions(robot, state.parts).map((e) => ({ value: e, label: e }));
   return (
-    <Panel title={`Fio ${Number(sel.name) + 1}`} testId="inspector">
+    <Panel title={`Fio ${wire.id}`} testId="inspector">
       <SelectRow
         label="De"
         value={wire.a}
@@ -260,7 +260,19 @@ export function Inspector() {
         options={ends}
         onChange={(v) => set("wire", sel.name, ["b"], v, "religar fio")}
       />
-      <p className="muted small">Cada ponta é uma montagem e um terminal, no formato montagem.terminal.</p>
+      <p className="muted small">
+        Cada ponta é uma montagem e um pino, no formato montagem.pino. Em peça sem pinos, a ponta é o terminal.
+      </p>
+      <div className="button-row">
+        <button
+          type="button"
+          className="button"
+          data-testid="remove-wire"
+          onClick={() => dispatch({ type: "edit", label: `remover fio ${wire.id}`, ops: [{ op: "remove", entity: "wire", name: wire.id }] })}
+        >
+          Remover fio
+        </button>
+      </div>
     </Panel>
   );
 }

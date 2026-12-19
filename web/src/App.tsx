@@ -1,18 +1,63 @@
-// Arranjo da tela e os dois efeitos globais: carregar a biblioteca e validar o
-// documento no servidor depois de cada mudanca.
+// Arranjo da tela e os efeitos globais: carregar a biblioteca e, depois de cada
+// mudanca, validar o documento e conferir as ligacoes eletricas no servidor.
 
 import { useEffect, useMemo, useReducer } from "react";
 import { api, errorsOf } from "./api";
+import { Palette } from "./components/Catalog";
 import { Dock } from "./components/Dock";
+import { Electrical } from "./components/Electrical";
 import { Inspector } from "./components/Inspector";
-import { BomPanel, Palette, Tree } from "./components/LeftColumn";
+import { BomPanel, Tree } from "./components/LeftColumn";
 import { MissionPanel, ScenarioPanel } from "./components/RightColumn";
 import { TopBar, useProjectActions } from "./components/TopBar";
 import { ErrorList } from "./components/ui";
 import { Viewport } from "./components/Viewport";
-import { initialState, reducer, StoreContext, useStore } from "./state/store";
+import { initialState, reducer, StoreContext, useStore, type State } from "./state/store";
+import type { BodyMountPoint } from "./types";
 
 const CHECK_DELAY = 300; // ms sem editar antes de validar
+const WIRING_DELAY = 150; // ms; a conferencia das ligacoes e leve e nao compila nada
+const E2E = new URLSearchParams(location.search).has("e2e");
+
+// Abas do centro. A oficina de pecas e a etapa seguinte: o lugar dela ja existe,
+// desabilitado, para a navegacao nao mudar quando ela chegar.
+const TABS: { id: State["tab"] | "oficina"; label: string; soon?: string }[] = [
+  { id: "3d", label: "Vista 3D" },
+  { id: "eletrica", label: "Elétrica" },
+  { id: "oficina", label: "Oficina", soon: "A oficina de peças ainda não foi construída" },
+];
+
+function ViewTabs() {
+  const { state, dispatch } = useStore();
+  const problems = state.wiringRevision === state.revision ? (state.wiring?.findings ?? []) : [];
+  const errors = problems.filter((f) => f.severity === "erro").length;
+  return (
+    <div className="tabs view-tabs" role="tablist" aria-label="Vistas do projeto">
+      {TABS.map((tab) => (
+        <button
+          key={tab.id}
+          type="button"
+          role="tab"
+          aria-selected={state.tab === tab.id}
+          aria-disabled={tab.soon ? true : undefined}
+          disabled={Boolean(tab.soon)}
+          title={tab.soon}
+          className={state.tab === tab.id ? "tab active" : "tab"}
+          data-testid={`view-tab-${tab.id}`}
+          onClick={() => tab.id !== "oficina" && dispatch({ type: "tab", tab: tab.id })}
+        >
+          {tab.label}
+          {tab.id === "eletrica" && errors > 0 && (
+            <span className="count bad" data-testid="view-tab-errors">
+              {errors === 1 ? "1 erro" : `${errors} erros`}
+            </span>
+          )}
+          {tab.soon && <span className="count">em breve</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function Start() {
   const { state } = useStore();
@@ -66,6 +111,34 @@ function Workspace() {
     };
   }, [doc, revision, dispatch]);
 
+  // Ligacoes eletricas: mesma espera, pedido proprio. Nao depende de o robo
+  // compilar, entao os achados aparecem mesmo com o projeto incompleto.
+  useEffect(() => {
+    if (!doc) return;
+    const abort = new AbortController();
+    const timer = setTimeout(() => {
+      api
+        .wiring(doc.robot, abort.signal)
+        .then((result) => dispatch({ type: "wiring-done", revision, result }))
+        .catch((exc) => {
+          if ((exc as Error).name !== "AbortError") dispatch({ type: "wiring-failed", revision, errors: errorsOf(exc) });
+        });
+    }, WIRING_DELAY);
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [doc, revision, dispatch]);
+
+  // Gancho do teste automatico (so com ?e2e na URL): entrega pontos de fixacao de
+  // corpos, que hoje nenhuma tela produz. E a mesma acao que a oficina vai usar.
+  useEffect(() => {
+    if (!E2E) return;
+    (window as unknown as { __bancadaSetBodyPoints?: unknown }).__bancadaSetBodyPoints = (
+      points: Record<string, BodyMountPoint[]>,
+    ) => dispatch({ type: "body-points", points });
+  }, [dispatch]);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const tag = (event.target as HTMLElement | null)?.tagName;
@@ -84,7 +157,13 @@ function Workspace() {
 
   const errors = [...state.errors, ...state.notice];
   return (
-    <div className="app" data-testid="app" data-revision={state.revision} data-checked={state.checkedRevision}>
+    <div
+      className="app"
+      data-testid="app"
+      data-revision={state.revision}
+      data-checked={state.checkedRevision}
+      data-wiring={state.wiringRevision}
+    >
       <TopBar />
       <aside className="column left">
         <Palette />
@@ -100,8 +179,12 @@ function Workspace() {
             <ErrorList errors={errors} />
           </div>
         )}
-        {doc ? <Viewport /> : <Start />}
-        <Dock />
+        {doc && <ViewTabs />}
+        {/* A vista 3D continua montada por baixo da eletrica: guarda a camera e nao
+            desmonta os rotulos HTML da cena no meio de um quadro. */}
+        {doc ? <Viewport hidden={state.tab !== "3d"} /> : <Start />}
+        {doc && state.tab === "eletrica" && <Electrical />}
+        {(!doc || state.tab === "3d") && <Dock />}
       </main>
       <aside className="column right">
         <Inspector />

@@ -1,7 +1,20 @@
 // Chamadas ao servidor local. Todo erro vira uma lista {where, message}, seja
 // qual for a forma em que o servidor respondeu.
 
-import type { ApiError, CheckResult, Doc, Json, Part, Robot, VerdictResult } from "./types";
+import type {
+  ApiError,
+  CheckResult,
+  Doc,
+  FitEnd,
+  FitResult,
+  Json,
+  Part,
+  Pose,
+  Robot,
+  VerdictResult,
+  Wire,
+  WiringResult,
+} from "./types";
 
 export class ApiFailure extends Error {
   errors: ApiError[];
@@ -65,6 +78,13 @@ export const api = {
   wheeled: async (spec: Json) => (await json<{ robot: Robot }>("/api/template/wheeled", spec)).robot,
   check: (doc: Doc, signal?: AbortSignal) =>
     json<CheckResult>("/api/check", { robot: doc.robot, scenario: doc.scenario }, signal),
+  // Achados das ligacoes eletricas, sem compilar: a vista eletrica chama a cada fio.
+  wiring: (robot: Robot, signal?: AbortSignal) => json<WiringResult>("/api/wiring", { document: robot }, signal),
+  // Fios de terminal viram fios de pino, com ids novos. So ao carregar um documento.
+  expandWires: async (robot: Robot) => (await json<{ wires: Wire[] }>("/api/wiring/expand", { document: robot })).wires,
+  // Encaixe de dois pontos de fixacao. A conta e so do servidor.
+  fit: (moving: FitEnd, fixed: FitEnd, fixedPose: Pose, position: number) =>
+    json<FitResult>("/api/fit", { moving, fixed, fixed_pose: fixedPose, position }),
   verdict: (doc: Doc, samples: number) => json<VerdictResult>("/api/verdict", { ...doc, samples }),
   report: async (doc: Doc, samples: number) => {
     const reply = await request("/api/report", { ...doc, samples });

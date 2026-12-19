@@ -22,7 +22,8 @@ import numpy as np
 
 from bancada.parts.schema import Battery, DCGearMotor, MotorDriver, PartBase
 from bancada.power.motor import derive_motor_constants
-from bancada.robot.schema import Body, Box, Cylinder, Mesh, Pose, Robot, Sphere
+from bancada.robot.schema import Body, Box, Cylinder, Mesh, Pose, Robot, Solid, Sphere
+from bancada.robot.solid import SolidBody, SolidError, build_solid_body, piece_doc
 from bancada.robot.wiring import WiringError, check_wiring, terminal_links
 from bancada.scenario.schema import Ramp, Scenario
 
@@ -132,6 +133,15 @@ def _relative(parent: Pose | None, child: Pose) -> tuple[np.ndarray, np.ndarray]
     return rp.T @ (pc - np.array(parent.xyz)), rp.T @ rc
 
 
+def _mesh_asset(name: str, vertices: np.ndarray, faces: np.ndarray, *, exact: bool) -> str:
+    """Malha embutida no MJCF. `exact`: a inercia e integrada sobre a malha fechada,
+    e nao sobre o fecho convexo (atributo `inertia` da malha, MuJoCo 3)."""
+    vertex = " ".join(f"{v:.9g}" for v in np.asarray(vertices, dtype=float).ravel())
+    face = " ".join(str(int(i)) for i in np.asarray(faces).ravel())
+    inertia = ' inertia="exact"' if exact else ""
+    return f'<mesh name={quoteattr(name)} vertex="{vertex}" face="{face}"{inertia}/>'
+
+
 def build_mjcf(
     robot: Robot,
     library: dict[str, PartBase],
@@ -200,8 +210,43 @@ def _build(robot, library, scenario, base_dir, timestep):
     assets: list[str] = []
     geom_common = f'condim="3" friction="{_fmt(mu)} 0.005 0.0001"'
 
+    solids: dict[str, SolidBody] = {}
+
+    def solid_xml(body: Body) -> str:
+        """Peca da oficina: malha com massa e inercia, e a colisao (robot/solid.py)."""
+        piece = body.geometry.piece
+        if piece not in solids:
+            try:
+                solids[piece] = build_solid_body(piece_doc(robot, piece, base_dir), library)
+            except SolidError as exc:
+                raise CompileError(f"corpo '{body.name}': {exc}") from exc
+            solid = solids[piece]
+            assets.append(_mesh_asset(f"peca_{piece}", solid.vertices, solid.faces, exact=True))
+            for i, (vertices, faces) in enumerate(solid.hulls):
+                assets.append(_mesh_asset(f"peca_{piece}_c{i}", vertices, faces, exact=False))
+        solid = solids[piece]
+        mass = body.mass if body.mass is not None else solid.mass
+        name = quoteattr(body.name)
+        if not solid.hulls:
+            return (
+                f'<geom name={name} type="mesh" mesh={quoteattr("peca_" + piece)} '
+                f'mass="{_fmt(mass)}" {geom_common}/>'
+            )
+        lines = [
+            f'<geom name={name} type="mesh" mesh={quoteattr("peca_" + piece)} '
+            f'mass="{_fmt(mass)}" contype="0" conaffinity="0"/>'
+        ]
+        for i in range(len(solid.hulls)):
+            lines.append(
+                f'<geom name={quoteattr(f"{body.name}_c{i}")} type="mesh" '
+                f'mesh={quoteattr(f"peca_{piece}_c{i}")} mass="0" group="3" {geom_common}/>'
+            )
+        return "\n".join(lines)
+
     def geom_xml(body: Body) -> str:
         g = body.geometry
+        if isinstance(g, Solid):
+            return solid_xml(body)
         if body.mass is None:
             raise CompileError(
                 f"corpo '{body.name}': informe mass (massa por material entra com a categoria "

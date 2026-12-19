@@ -61,7 +61,7 @@ servidor iniciado pelo próprio teste numa porta livre.
 uv sync --extra dev --extra e2e
 uv run playwright install chromium
 cd web && npm run build && cd ..
-BANCADA_E2E=1 uv run pytest tests/test_e2e.py
+BANCADA_E2E=1 uv run pytest tests/test_e2e.py tests/test_e2e_6b.py
 ```
 
 No PowerShell: `$env:BANCADA_E2E = "1"; uv run pytest tests/test_e2e.py`.
@@ -69,7 +69,8 @@ No PowerShell: `$env:BANCADA_E2E = "1"; uv run pytest tests/test_e2e.py`.
 Sem `BANCADA_E2E=1`, ou sem `web/dist`, os testes aparecem como pulados, e o
 `uv run pytest` normal não precisa de navegador. O teste `test_screenshots`
 regrava as capturas de `web/screenshots/` (editor e simulação, temas claro e
-escuro, 1440 x 900).
+escuro, 1440 x 900). `tests/test_e2e_6b.py` cobre o catálogo, o encaixe e a vista
+elétrica, e grava `catalogo-3d-*.png` e `eletrica-*.png` (1440 e 1024 de largura).
 
 ## Como o código está organizado
 
@@ -77,6 +78,7 @@ escuro, 1440 x 900).
   `rename`, `load`) e o redutor puro que as aplica. Desfazer e refazer saem do
   registro dessas operações. São elas que uma camada CRDT replicaria depois
   (Yjs no navegador, pycrdt no servidor); não há sincronização por rede hoje.
+  Corpos, juntas e montagens são endereçados pelo nome; fios, pelo `id`.
 - `src/state/store.tsx`: o redutor único do estado da tela.
 - `src/sim.ts`: o WebSocket da simulação, os quadros em memória e o cursor de
   tempo. Fica fora do redutor porque os quadros chegam a 60 por segundo.
@@ -84,8 +86,14 @@ escuro, 1440 x 900).
 - `src/units.ts`: leitura de cotas (`mm`, `cm`, `m`, `in`, `deg`, `rad`) usada só
   para converter o ponto arrastado ou solto na vista 3D para o referencial do
   robô. Não é física: quem valida unidades continua sendo o servidor.
-- `src/components/`: barra de cima, biblioteca, estrutura, vista 3D, linha do
-  tempo, gráficos, inspetor, cenário, missão, vereditos e comparação.
+- `src/partGeometry.ts` e `src/thumbs.ts`: o corpo de reserva da peça (envelope)
+  em geometria do three.js, e a miniatura do catálogo desenhada com ele uma vez
+  por peça e por tema.
+- `src/fit.ts`: o pedido de encaixe (`POST /api/fit`). O navegador só propõe o
+  par de pontos; a conta é do servidor.
+- `src/components/`: barra de cima, catálogo (`Catalog.tsx`), estrutura, vista 3D,
+  vista elétrica (`Electrical.tsx`), linha do tempo, gráficos, inspetor, cenário,
+  missão, vereditos e comparação.
 - `src/styles.css`: as mesmas variáveis de cor e as mesmas escolhas de tipo do
   relatório HTML (`src/bancada/report/html.py`), nos temas claro e escuro.
 
@@ -95,4 +103,8 @@ Tudo o que o teste toca tem `data-testid`. O elemento `pose-readout` da vista 3D
 expõe `data-cursor-time` (tempo do cursor, em segundos) e `data-chassis-x`
 (posição x do corpo raiz mostrado, em metros). Com `?e2e` na URL, a vista 3D
 publica a câmera em `window.__bancadaView`, para o teste achar na tela um ponto
-do mundo ao arrastar o gizmo e soltar peças.
+do mundo ao arrastar o gizmo e soltar peças, e `window.__bancadaSetBodyPoints`
+entrega pontos de fixação de corpos (a ação `body-points` do estado, que a
+oficina de peças vai usar). O elemento `app` expõe `data-revision`,
+`data-checked` e `data-wiring`: a revisão do documento, a última validada e a
+última com as ligações conferidas.

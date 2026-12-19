@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
+from bancada.cad.schema import PecaDoc
 from bancada.core.units import parse_dimensioned
 
 
@@ -61,7 +62,17 @@ class Mesh(BaseModel):
     file_unit: Literal["mm", "cm", "m", "in"]
 
 
-Geometry = Annotated[Box | Cylinder | Sphere | Mesh, Field(discriminator="shape")]
+class Solid(BaseModel):
+    """Peca construida na oficina (Fase 6B): `piece` e o nome de uma peca em
+    `Robot.pieces` ou do arquivo `<piece>.peca.yaml` ao lado do robo. Massa e
+    inercia saem do solido exato e do material da peca; `Body.mass` fica vazio."""
+
+    model_config = ConfigDict(extra="forbid")
+    shape: Literal["solido"]
+    piece: str = Field(pattern=r"^[a-z0-9][a-z0-9_]*$")
+
+
+Geometry = Annotated[Box | Cylinder | Sphere | Mesh | Solid, Field(discriminator="shape")]
 
 
 class Body(BaseModel):
@@ -128,6 +139,9 @@ class Robot(BaseModel):
     joints: list[Joint] = []
     mounts: list[Mount] = []
     wires: list[Wire] = []
+    # Pecas da oficina embutidas no documento, pelo nome (Fase 6B). O documento do
+    # robo fica completo sozinho; a mesma peca pode ser usada por varios corpos.
+    pieces: dict[str, PecaDoc] = {}
     # Referencia ao controlador (Fase 3). Vazio na Fase 1: comando em malha aberta.
     controller: str | None = None
 

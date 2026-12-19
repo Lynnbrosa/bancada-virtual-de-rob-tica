@@ -72,6 +72,46 @@ export function mm(value: number): string {
 
 export const mmVec = (v: Vec3): string[] => v.map(mm);
 
+// Pose que vem de um encaixe: milesimo de milimetro e decimo de milesimo de grau,
+// para o arredondamento do texto nao desfazer o que o servidor calculou.
+export function fineMm(value: number): string {
+  const v = Math.round(value * 1e6) / 1e3;
+  return `${Object.is(v, -0) ? 0 : v} mm`;
+}
+
+export function fineDeg(radians: number): string {
+  const v = Math.round(((radians * 180) / Math.PI) * 1e4) / 1e4;
+  return `${Object.is(v, -0) ? 0 : v} deg`;
+}
+
+export function transpose(m: Mat3): Mat3 {
+  return [
+    [m[0][0], m[1][0], m[2][0]],
+    [m[0][1], m[1][1], m[2][1]],
+    [m[0][2], m[1][2], m[2][2]],
+  ];
+}
+
+export function mulMat(a: Mat3, b: Mat3): Mat3 {
+  const bt = transpose(b);
+  return a.map((row) => bt.map((col) => row[0] * col[0] + row[1] * col[1] + row[2] * col[2])) as Mat3;
+}
+
+// Pose de uma montagem no referencial do seu corpo. As duas poses do documento
+// estao no referencial do robo (compile.py, _relative): local = corpo^-1 . montagem.
+export function mountLocal(body: ParsedPose, mount: ParsedPose): ParsedPose {
+  const inv = transpose(body.rot);
+  const d: Vec3 = [mount.xyz[0] - body.xyz[0], mount.xyz[1] - body.xyz[1], mount.xyz[2] - body.xyz[2]];
+  return { xyz: mulVec(inv, d), rot: mulMat(inv, mount.rot) };
+}
+
+// Faixa de tensao para ler: "9 a 12,6 V". Sem faixa (pino de terra) devolve "".
+export function voltageRange(min: number | null, max: number | null): string {
+  if (min === null || max === null) return "";
+  const text = (v: number) => String(Math.round(v * 100) / 100).replace(".", ",");
+  return min === max ? `${text(max)} V` : `${text(min)} a ${text(max)} V`;
+}
+
 // Numeros para ler: virgula decimal, como no relatorio.
 export function num(x: number | null | undefined, digits?: number): string {
   if (x === null || x === undefined || !Number.isFinite(x)) return "-";
