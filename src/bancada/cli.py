@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from bancada import __version__
+from bancada.circuit.cli import add_parsers as add_circuit_parsers
 from bancada.copilot.cli import add_parsers as add_copilot_parsers
 from bancada.ingest.cli import add_parsers as add_ingest_parsers
 from bancada.parts import ReviewStatus, load_library
@@ -395,6 +396,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_ingest_parsers(sub, parts_sub)
     add_copilot_parsers(sub)
+    add_circuit_parsers(sub)
 
     serve = sub.add_parser("serve", help="interface web local (so em 127.0.0.1)")
     serve.add_argument("--port", type=int, default=8000)

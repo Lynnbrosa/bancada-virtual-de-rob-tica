@@ -64,6 +64,23 @@ jobs:
         env:
           BANCADA_CAD_REQUIRED: "1"
 
+  # Eletronica (Fase 8): divisor, filtro RC e ponte H no ngspice contra a formula.
+  # So em Linux: o ngspice vem do apt. Com BANCADA_NGSPICE_REQUIRED os testes falham
+  # em vez de pular, para um job verde provar alguma coisa.
+  circuit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y ngspice
+      - run: uv sync --extra dev
+      - run: ngspice --version
+      - run: uv run pytest tests/test_circuit_ngspice.py -v -rs
+        env:
+          BANCADA_NGSPICE_REQUIRED: "1"
+
   # O mesmo codigo de controle compilado para o ESP32-S3 (baixa a cadeia da Espressif).
   esp32:
     runs-on: ubuntu-latest
