@@ -2,7 +2,7 @@
 
 Bancada virtual de robótica. Nome do pacote: `bancada`.
 
-Estado deste documento: Fase 0 aprovada em 2026-12-18, com as decisões D1 a D6 registradas na seção 12. Fase 1 aprovada (seção 15, PR 1 aberto para `main`). Fase 2 aprovada (seção 16, PR 2 aberto para `main`). Fase 3 aprovada (seção 17; o ensaio na placa real segue pendente). Fase 4 construída e aguardando revisão (seção 18; PR 4 aberto, CI verde). Fases 5 e 6 construídas e aguardando revisão (seções 19 e 20).
+Estado deste documento: Fase 0 aprovada em 2026-12-18, com as decisões D1 a D6 registradas na seção 12. Fase 1 aprovada (seção 15, PR 1 aberto para `main`). Fase 2 aprovada (seção 16, PR 2 aberto para `main`). Fase 3 aprovada (seção 17; o ensaio na placa real segue pendente). Fase 4 construída e aguardando revisão (seção 18; PR 4 aberto, CI verde). Fases 5 e 6 construídas e aguardando revisão (seções 19 e 20). Atualização de 2026-12-19: as Fases 0 a 6 estão na `main` (PRs 1 a 6 mesclados). Fase 6B em desenho (seção 21), aguardando aprovação.
 Pesquisa feita em 2026-12-18. Versões e licenças abaixo foram lidas nessa data nas páginas indicadas; o que não foi confirmado em fonte primária está marcado como "não verificado".
 
 ## 1. A regra que segura tudo
@@ -324,6 +324,8 @@ Teste: três variantes do mesmo robô, cada uma construída para que um limite d
 **Fase 5. Interface web.** Teste de ponta a ponta com Playwright: montar o robô de rodas no editor, simular, ver os gráficos sincronizados, exportar relatório.
 
 **Fase 6. Copiloto e design generativo.** Teste: com a resposta do Claude gravada (sem rede no CI), um pedido gera de 3 a 10 candidatos que usam só ids da biblioteca e todos validam; num problema com ótimo conhecido (escolha de motor e diâmetro de roda para uma rampa), o otimizador chega ao ótimo; o resultado em lote confere com a referência em CPU.
+
+**Fase 6B. Oficina de peças e catálogo visual.** Desenho na seção 21, aguardando aprovação. Critérios por entregável lá.
 
 **Fase 7. Mundos, câmeras, RL.** Teste: empuxo contra Arquimedes; velocidade terminal contra arrasto analítico; máscaras e caixas sintéticas conferidas contra a geometria conhecida; uma política treinada supera o controlador clássico de base numa tarefa definida.
 
@@ -706,3 +708,188 @@ bancada design optimize --spec examples/copiloto/cotas.yaml --scenario examples/
 - **O pedido e o catálogo de peças vão para a API da Anthropic**, sem passar pelo `BANCADA_DRY_RUN` (tratado como leitura, como na ingestão; a decisão é sua).
 - **Requisitos saem do texto do pedido pela leitura do modelo.** Confira a linha "entendido" e a missão gravada antes de confiar no resultado.
 - **A interface web não tem tela do copiloto nem do otimizador.** Os candidatos gravados em `--out` abrem no editor pelo botão de importar.
+
+## 21. Fase 6B: oficina de peças e catálogo visual
+
+Estado: desenho aprovado em 2026-12-19, com as decisões 6B-D1 a 6B-D7 como recomendado e três ajustes (registrados no fim da seção). Em construção: passo 1, prova de instalação. Entra antes da Fase 7. Pesquisa de licenças feita em 2026-12-19, só por leitura de página; nenhum modelo 3D foi baixado.
+
+Motivo: hoje o robô só é montado com caixas e cilindros, e as peças da biblioteca aparecem na vista 3D como esferas coloridas. Esta fase traz o corpo real das peças, o encaixe entre elas, a ligação elétrica pino a pino e a construção de peças estruturais, tudo ligado à física e à eletrônica que já existem.
+
+### Arsenal
+
+O Arsenal não tem skill nem repo de CAD paramétrico. O ramo `3d-blender` é de Blender (malha, rig, render) e não se aplica ao kernel. Aplicam-se: three.js e react-three-fiber (já em uso na Fase 5), `unslop` e `design-taste-frontend` para as telas novas, `dataviz` se a vista elétrica ganhar gráfico.
+
+### O que já existe e é reaproveitado
+
+| Pedaço | Onde | Como entra |
+|---|---|---|
+| Schema de peça com regra da fonte | `parts/schema.py`, `core/quantity.py` | Os três blocos novos usam `Quantity`; nada de número solto |
+| Campo `model_3d` da peça | `PartBase.model_3d` | Substituído pelo bloco `model` (migração: caminho antigo vira `model.file`) |
+| Montagens e fios do robô | `robot/schema.py` (`Mount`, `Wire`) | `Mount` continua; fio ganha id e passa a ligar pinos |
+| Leitura dos terminais na compilação | `robot/compile.py` (`_other_end`, `power`, `m1`, `vin`) | Passa a agrupar pinos por terminal; a física não muda |
+| Redutor de operações | `web/src/state/ops.ts` | Fio endereçado por id em vez de índice (a ressalva escrita no próprio arquivo) |
+| Paleta e vista 3D | `LeftColumn.tsx`, `Viewport.tsx` | Paleta ganha miniatura e busca; a esfera vira o GLB da peça |
+| Bloqueio de malha fora do projeto | `server/app.py` (`_no_external_mesh`) | Mesma regra para arquivos de peça da oficina |
+| Gerador de robô de rodas | `design/wheeled.py` | Os modelos paramétricos prontos seguem o mesmo padrão |
+
+**Correção de uma premissa.** O prompt da fase diz que massa e inércia por malha e densidade já existem. Não existem por inteiro: hoje `mass` é obrigatória em todo corpo, e o MuJoCo só distribui essa massa pela forma da malha para obter a inércia. Massa a partir de densidade de material não está implementada (o erro de compilação diz isso). Esta fase implementa, pelo sólido exato e não pela malha.
+
+### Achados da pesquisa (2026-12-19)
+
+| Assunto | Fato | Fonte | Consequência |
+|---|---|---|---|
+| Modelo do motor 37D | A Pololu publica um ZIP de 7 MB com os STEP da linha 37D | pololu.com/product/4753/resources | Existe modelo de fabricante |
+| Modelo do shield VNH5019 | STEP de 8 MB, válido para placas depois de dez/2014 | pololu.com/product/2507/resources | Idem |
+| Licença dos modelos Pololu | **Não declarada.** Só o rodapé de copyright; não há página de termos | páginas de produto e de recursos | Sem licença, redistribuir não está autorizado. O repo guarda só o link |
+| Modelos 3D do KiCad | CC-BY-SA 4.0 com exceção; a exceção vale para projetos que usam a biblioteca, não para redistribuir partes dela | kicad.org/libraries/license | Podem entrar no repo, em pasta própria, mantendo CC-BY-SA e atribuição. Não podem virar Apache |
+| build123d | Apache-2.0. A 0.15.0 (um dia de vida) trocou o kernel para `nanocct`; a 0.14.0 usa `cadquery-ocp-novtk` | PyPI | Decisão 6B-D1 |
+| Kernel OpenCascade | LGPL-2.1 com exceção OCCT, em qualquer das duas versões | PyPI `nanocct` | É dependência instalada, não código copiado; não é GPL nem AGPL. Cabe na D3, mas registro aqui |
+| Exportadores do build123d | STEP, STL, 3MF (via lib3mf), glTF binário (GLB) | docs de import e export | Não precisa de conversor extra |
+| CoACD | MIT, 1.0.14, wheels para Windows e Linux | PyPI | Decomposição convexa sobe da Fase 7 para cá |
+
+Não verificado: se o ZIP da Pololu traz licença dentro; a profundidade do chanfro do eixo D (está só no PDF de dimensões, que não foi aberto); o 3MF no Windows; a instalação do build123d em Python 3.13 no Windows.
+
+### 1. Peça com corpo, pontos de fixação e pinos
+
+Três blocos opcionais em `PartBase`, todos com `Quantity` (valor, unidade, fonte, confiança):
+
+```yaml
+model:
+  source_url: https://www.pololu.com/file/0J1868/37d-gearmotor-3d-models.zip
+  source_member: nome-do-step-dentro-do-zip     # quando a origem é um ZIP
+  license: nao_declarada                         # ou SPDX: CC-BY-SA-4.0, Apache-2.0
+  redistributable: false                         # false: o arquivo nunca entra no repo
+  sha256: ...                                    # preenchido no primeiro download
+  frame: {xyz: [...], rpy: [...]}                # do referencial do arquivo para o da peça
+mounts:
+  - name: eixo
+    type: eixo_d            # eixo_d | furo_d | circulo_de_furos | face
+    gender: macho
+    pose: {xyz: [...], rpy: [...]}
+    diameter: {value: 6, unit: mm, source: {...}, confidence: datasheet}
+    flat: {...}             # distância do chanfro ao lado oposto
+  - name: flange
+    type: circulo_de_furos
+    gender: femea           # furo roscado na peça
+    count: 6
+    circle_diameter: {...}  # 31 mm: derivado, hexágono regular de lado 15,5 mm
+    thread: M3
+    max_depth: {...}        # 3 mm
+pins:
+  - name: M+
+    terminal: power         # agrupa pinos no terminal que a compilação já lê
+    role: motor             # alimentacao | terra | motor | pwm | encoder | i2c | sinal
+    direction: passivo      # entrada | saida | bidirecional | passivo
+    voltage: {min: {...}, max: {...}}
+    required: true
+```
+
+Nomes: no documento do robô, `mounts` já significa "peça montada num corpo". Na peça, `mounts` passa a significar "pontos de fixação", como o prompt pede. Para não confundir no código, a classe da peça se chama `MountPoint` e a do robô continua `Mount`; na interface, "ponto de fixação" e "montagem".
+
+`direction` não estava no pedido e é necessária: sem ela não há como detectar saída ligada em saída.
+
+Teste: as 3 peças reais validam com os blocos; pino ou ponto de fixação com número sem fonte é recusado. Limite: a bateria é genérica e não tem desenho de fabricante, então seus pinos e sua caixa entram como `estimado`, com nota.
+
+### 2. Importação de peças prontas
+
+`bancada parts model fetch <peça>`: baixa `source_url` para `~/.bancada/models/` (fora do repo), confere ou grava o `sha256`. É leitura, mas só acontece por este comando explícito; nada baixa sozinho.
+
+`bancada parts model <peça> --step arquivo.step`: lê o STEP com build123d, gera o GLB, mede volume e caixa envolvente e compara com as dimensões da própria peça (diâmetro 37 mm, comprimento 70 mm sem o eixo, eixo de 16 mm). Tolerância publicada no relatório do comando: 1% em comprimento; volume só é comparado quando a peça tem um volume de referência, e o do motor não tem (a Pololu não publica), então o relatório mostra o volume medido e a densidade média implícita pela massa de 205 g, sem veredito de volume. O critério do prompt ("o volume bate com o datasheet") não tem como ser atendido como escrito para esta peça; proponho o comprimento, o diâmetro e o eixo como critério, e o volume como número informado.
+
+Como os modelos Pololu não são redistribuíveis, o GLB derivado também fica fora do repo. Duas consequências:
+
+- **O teste com o STEP real do 37D só roda onde o arquivo foi baixado.** No CI ele é pulado; o CI testa o mesmo caminho com um STEP sintético gerado pelo build123d.
+- **Corpo de reserva.** Toda peça com `mounts` e dimensões ganha um corpo gerado pela bancada a partir das próprias cotas (cilindro de 37 x 70 mm, eixo D, seis furos). É nosso, Apache-2.0, vai no repo e é o que aparece quando o modelo do fabricante não foi baixado. A interface indica qual dos dois está na tela.
+
+### 3. Catálogo visual e encaixe
+
+- Paleta: miniatura, busca por texto, filtro por categoria. A miniatura é renderizada no navegador a partir do GLB e guardada em cache; o servidor não ganha renderizador.
+- Cena: `GET /api/parts/{id}/model.glb` devolve o modelo do fabricante, se baixado, ou o corpo de reserva.
+- Encaixe: o navegador só propõe o par (ponto solto perto de ponto compatível). **A conta do encaixe é uma só, no servidor** (`robot/fit.py`, `POST /api/fit`), para não haver duas implementações divergindo. Ela devolve a pose da montagem que faz os dois referenciais coincidirem, com o eixo Z de um oposto ao do outro.
+- Compatibilidade por tipo, gênero e cotas: `eixo_d` com `furo_d` de mesmo diâmetro e chanfro; `circulo_de_furos` com outro de mesma contagem, diâmetro e rosca; `face` com `face`. A folga aceita entre cotas é uma constante documentada. Incompatível devolve o motivo em texto ("eixo de 6 mm não entra em furo de 4 mm").
+- O documento do robô ganha `fits` (lista de pares `montagem.ponto`). A pose continua gravada; o encaixe é conferido na validação, e pose que não bate com o encaixe declarado é erro.
+
+Teste: para pares em poses aleatórias, o erro depois do encaixe fica abaixo de 0,01 mm e 0,01 grau.
+
+### 4. Vista elétrica 2D
+
+- Aba nova em SVG: cada montagem é um bloco com seus pinos; clique num pino e depois em outro cria o fio.
+- **Fio passa a ligar pinos e ganha id.** Hoje o fio liga terminais (`motor.power` com `driver.m1`), e nesse nível não dá para expressar polaridade invertida. Proponho `schema_version: 2` do robô: `Wire` com `id` e pontas `montagem.pino`. Documento na versão 1 é lido e migrado (cada fio de terminal vira os fios de seus pinos, com ids `w1`, `w2`...). O exemplo `robo_4_rodas` é regravado na versão 2. A compilação agrupa os pinos por `terminal` e chega aos mesmos motores, canais e bateria de hoje. Dois testes com o exemplo `robo_4_rodas`: a migração da versão 1 (guardada como fixture) produz exatamente o documento da versão 2 do exemplo, e o modelo compilado é idêntico antes e depois.
+- Checagens, uma função por erro em `robot/electrical.py`, chamadas pela validação que já roda a cada edição: tensão fora da faixa do pino; polaridade invertida na alimentação; saída ligada em saída; pino obrigatório sem ligação. Motor ligado invertido não é erro: é aviso de sentido trocado.
+- O critério "gera o mesmo documento do exemplo" passa a ser contra o exemplo na versão 2.
+
+### 5. Oficina
+
+Arquivo da peça construída (`*.peca.yaml`), no projeto:
+
+```yaml
+name: suporte_motor
+material: generico.pla
+params: {espessura: 4 mm, largura: 45 mm}
+features:
+  - {id: base, op: esboco, plane: XY, entities: [{retangulo: {w: largura, h: 50 mm}}]}
+  - {id: corpo, op: extrudar, sketch: base, distance: espessura}
+  - {id: furos, op: furo, on: {face_de: corpo, direcao: +Z}, pattern: {circular: {n: 6, d: 31 mm}}, kind: passante, d: 3.2 mm}
+mounts: [...]
+```
+
+- **Kernel no servidor.** `POST /api/cad/build` recebe a árvore, executa com build123d e devolve GLB, volume, massa, centro de massa, tensor de inércia e, em caso de falha, a feature que falhou. Resultado guardado em cache pela soma da árvore. O navegador só mostra.
+- **Parâmetros.** Expressões com unidade avaliadas por um avaliador próprio e restrito (soma, produto, parênteses, nomes de parâmetro); nada de `eval`.
+- **Esboço.** Entidades com cotas explícitas que podem citar parâmetros. Sem resolvedor de restrições (fora de escopo).
+- **Seleção de arestas e faces.** É o ponto frágil de todo CAD paramétrico: se a árvore muda, "a aresta 7" deixa de ser a mesma. A oficina seleciona por regra (todas as arestas de uma feature, as paralelas a um eixo, a face voltada para uma direção), nunca por índice. Limite: não dá para filetar uma aresta escolhida solta com o mouse; a seleção por clique vira a regra mais próxima.
+- **Massa e inércia** vêm das propriedades do sólido exato (integração do OpenCascade) vezes a densidade do material da biblioteca. Teste contra as fórmulas de caixa, cilindro e caixa com furo passante (inércia do furo subtraída pelo teorema dos eixos paralelos).
+- **Peça por script.** Arquivo `.py` com build123d que devolve o sólido. Executar script é executar código: o servidor só roda scripts que já estão na pasta do projeto, nunca um enviado pela página. O script roda num subprocesso separado, com tempo limite dado por `BANCADA_CAD_SCRIPT_TIMEOUT` (segundos; padrão documentado no `.env.example`). Erro do script ou estouro do tempo voltam como mensagem na oficina; o servidor continua de pé. Limite: subprocesso isola falha e tempo, não é uma caixa de areia; o script tem o mesmo acesso a disco e rede do usuário.
+- Corpo do robô ganha a geometria `shape: solido`, que aponta para o arquivo da peça. Os pontos de fixação da peça construída entram no encaixe do item 3.
+
+### 6. Modelos paramétricos prontos
+
+`design/templates/`: funções que leem os `mounts` e as cotas de uma peça da biblioteca e devolvem uma árvore da oficina: suporte do 37D (furação tirada da própria peça), cubo para eixo D, roda, placa de chassi, suporte de bateria, caixa estanque com tampa e canal de o-ring. Cada um abre na oficina.
+
+Teste: o suporte encaixado no motor tem interseção de sólidos igual a zero. Com o STEP real, o teste roda só onde foi baixado; no CI roda contra o corpo de reserva. Limite da caixa estanque: a bancada gera a geometria do canal a partir de uma regra de compressão documentada, mas não prova estanqueidade.
+
+### 7. Exportação
+
+STEP, STL e 3MF. Teste: STL estanque (toda aresta em exatamente dois triângulos) e volume da malha igual ao do sólido dentro da tolerância de tesselação, que é publicada. "Orientada para impressão" é uma heurística (maior face plana para baixo, menor área em balanço) e o comando diz isso; não é otimização de resistência.
+
+### 8. Na simulação
+
+- `shape: solido` compila para malha no MJCF, com massa e inércia vindas do sólido (escritas explícitas, sem depender da malha).
+- Colisão: o MuJoCo colide com a casca convexa de cada malha. Peça cujo volume é próximo do da sua casca convexa usa a própria malha; as outras passam por decomposição convexa (CoACD). O limiar é uma constante documentada.
+- Teste de ponta a ponta com Playwright: criar o suporte na oficina, encaixar o motor, ligar motor, driver e bateria na vista elétrica, simular na rampa, ver o veredito.
+
+### Dependências novas
+
+Extra opcional `cad`: `build123d` e `coacd`. O núcleo, a simulação e os vereditos continuam funcionando sem ele; a oficina e a importação de STEP avisam que o extra falta.
+
+### Ordem de construção
+
+1. Prova de instalação: build123d e CoACD em Windows e Linux, Python 3.12 e 3.13, no CI. Se falhar em alguma combinação, paro e aviso antes de seguir.
+2. Blocos da peça e dados das 3 peças (item 1).
+3. Fios por pino com id, migração e checagens (item 4, parte de dados).
+4. Kernel: árvore, massa e inércia, exportação (itens 5 e 7, sem tela).
+5. Importação de STEP, corpo de reserva, encaixe (itens 2 e 3, sem tela).
+6. Modelos prontos e colisão (itens 6 e 8).
+7. Telas: catálogo, vista elétrica, oficina; teste de ponta a ponta.
+
+### Decisões que preciso de você
+
+| | Decisão | Recomendo |
+|---|---|---|
+| 6B-D1 | Versão do build123d | Fixar na 0.14.x. A 0.15.0 tem um dia e kernel novo; subir depois, com os testes analíticos como rede |
+| 6B-D2 | Modelos Pololu | Guardar só o link, baixar por comando, e usar o corpo de reserva no repo. Em paralelo, você pode pedir permissão à Pololu por escrito |
+| 6B-D3 | Modelos do KiCad | Não trazer nesta fase: as 3 peças não precisam. Quando precisar, pasta própria sob CC-BY-SA 4.0 |
+| 6B-D4 | Fio por pino, robô na versão 2 com migração | Sim; sem isso não há checagem de polaridade |
+| 6B-D5 | Critério do item 2 | Diâmetro, comprimento e eixo dentro de 1%; volume só informado |
+| 6B-D6 | Peça por script roda código | Só arquivos da pasta do projeto, nunca pela página |
+| 6B-D7 | Baixar agora os dois arquivos da Pololu neste PC (ZIP de 7 MB do 37D e STEP de 8 MB do shield) para medir e conferir se há licença dentro | Sim |
+
+Aprovadas em 2026-12-19 como recomendado, com três ajustes seus: na D6, subprocesso com tempo limite por env e erro devolvido à oficina (texto do item 5); na D7, se os arquivos não trouxerem licença, fica só o link e o corpo de reserva; na D4, teste de migração da versão 1 para a 2 com o exemplo `robo_4_rodas` (texto do item 4).
+
+### Passo 1: prova de instalação (2026-12-19)
+
+`tests/test_cad_install.py` e o job `cad` do CI (Windows e Linux, Python 3.12 e 3.13). Não testa código da bancada; testa se o kernel faz o que a fase precisa: volume de caixa e cilindro, corte booleano, tensor de inércia de caixa com furo contra a fórmula, exportação em STEP, STL, 3MF e GLB, ida e volta de STEP, decomposição convexa de um L.
+
+Neste PC (Windows 11, Python 3.12, build123d 0.14.0, cadquery-ocp-novtk 8.0.1.1.0, CoACD 1.0.14) os oito testes passam. Dois achados:
+
+- **Caminho longo no Windows.** Com o ambiente virtual numa pasta de caminho longo (179 caracteres até `site-packages`), importar o kernel falha com "The filename or extension is too long": as DLLs do OpenCascade ficam com nomes de até 252 caracteres. Com o ambiente num caminho curto funciona. A oficina vai detectar esse erro e dizer o que fazer (`UV_PROJECT_ENVIRONMENT` apontando para um caminho curto).
+- **A decomposição convexa sobra volume.** No L de teste, com o limiar padrão, as cascas somam cerca de 10% a mais que o sólido. Isso só afeta a colisão; massa e inércia vêm sempre do sólido exato. O limiar entra como constante documentada no item 8.

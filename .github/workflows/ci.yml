@@ -45,6 +45,25 @@ jobs:
         env:
           BANCADA_E2E: "1"
 
+  # Prova de instalacao do kernel de CAD (Fase 6B): build123d e CoACD em cada sistema
+  # e versao de Python. BANCADA_CAD_REQUIRED faz a falta do extra falhar em vez de pular.
+  cad:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.12", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --extra dev --extra cad
+      - run: uv run pytest tests/test_cad_install.py -v
+        env:
+          BANCADA_CAD_REQUIRED: "1"
+
   # O mesmo codigo de controle compilado para o ESP32-S3 (baixa a cadeia da Espressif).
   esp32:
     runs-on: ubuntu-latest

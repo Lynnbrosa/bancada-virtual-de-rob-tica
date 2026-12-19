@@ -41,6 +41,11 @@ web = [
 e2e = [
     "playwright>=1.47",
 ]
+# Kernel de CAD da oficina (Fase 6B) e decomposicao convexa para colisao.
+cad = [
+    "build123d>=0.14,<0.15",
+    "coacd>=1.0.14",
+]
 
 [project.scripts]
 bancada = "bancada.cli:main"
