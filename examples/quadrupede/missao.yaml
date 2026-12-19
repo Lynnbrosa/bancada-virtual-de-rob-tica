@@ -1,0 +1,7 @@
+# Missao de exemplo. Os valores sao exigencias de projeto, nao numeros fisicos:
+# troque pelos da sua aplicacao. Os vereditos de locomocao, energia e pico
+# eletrico usam o modelo de veiculo com rodas e saem como nao avaliados para o
+# quadrupede; custo e peso valem.
+name: ficar em pe no plano
+budget: {value: 800, currency: USD}
+max_mass: 3.5 kg

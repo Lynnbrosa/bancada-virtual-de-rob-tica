@@ -4,7 +4,8 @@ Convencoes do arquivo do robo:
 - Todas as poses (corpos e montagens) sao dadas no referencial do robo, na
   configuracao de montagem: x para a frente, z para cima, z = 0 no chao.
 - A junta fica na origem do corpo filho; `axis` e dado no referencial do filho.
-- O corpo que nao e filho de nenhuma junta e a raiz e recebe uma junta livre.
+- O corpo que nao e filho de nenhuma junta e a raiz e recebe uma junta livre;
+  com `base: fixed` no robo, a raiz fica presa ao mundo, sem junta.
 
 O MJCF gerado e texto: da para salvar, abrir no visualizador do MuJoCo e auditar.
 """
@@ -109,6 +110,8 @@ class Compiled:
     friction: float = 0.0
     # O mundo como entrou no MJCF: avisos e a marca de modelo aproximado.
     world: WorldXml | None = None
+    # A raiz esta presa ao mundo (Robot.base == "fixed"): nao ha velocidade de raiz.
+    fixed_base: bool = False
 
 
 def _other_end(
@@ -328,7 +331,9 @@ def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None):
         ]
         inner = indent + "  "
         if parent is None:
-            lines.append(f"{inner}<freejoint name={quoteattr(name + '_free')}/>")
+            # Base fixa: corpo sem junta, filho do mundo, fica soldado a ele.
+            if robot.base == "free":
+                lines.append(f"{inner}<freejoint name={quoteattr(name + '_free')}/>")
         else:
             joint = joint_of_child[name]
             if joint.type == "fixed":
@@ -484,4 +489,5 @@ def compile_robot(
         uphill=uphill,
         friction=mu,
         world=wx,
+        fixed_base=robot.base == "fixed",
     )

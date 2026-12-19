@@ -83,7 +83,7 @@ def cmd_incline(args: argparse.Namespace) -> int:
     # Importa aqui para que os comandos de pecas nao carreguem o MuJoCo.
     from bancada.analytic import max_incline
     from bancada.io import load_robot, load_scenario
-    from bancada.robot.compile import compile_robot
+    from bancada.robot.compile import CompileError, compile_robot
     from bancada.sim.incline import climb, max_incline_sim, vehicle_case
 
     report = load_library(_parts_dir(args.parts))
@@ -97,7 +97,12 @@ def cmd_incline(args: argparse.Namespace) -> int:
     compiled = compile_robot(
         robot, report.parts, scenario, base_dir=base, scenario_dir=Path(args.scenario).parent
     )
-    case = vehicle_case(compiled)
+    try:
+        case = vehicle_case(compiled)
+    except (ValueError, CompileError) as exc:
+        # Robo sem rodas (braco, quadrupede): o calculo de inclinacao e de veiculo.
+        print(f"inclinacao maxima nao se aplica a este robo: {exc}", file=sys.stderr)
+        return 1
     analytic = max_incline(case)
     deg = math.degrees
 
@@ -156,6 +161,7 @@ def cmd_incline(args: argparse.Namespace) -> int:
 def cmd_verdict(args: argparse.Namespace) -> int:
     from bancada.io import load_mission, load_robot, load_scenario
     from bancada.report import render
+    from bancada.robot.compile import CompileError
     from bancada.verdict import assess
     from bancada.verdict.crosscheck import simulate_nominal
     from bancada.verdict.schema import Status
@@ -193,8 +199,13 @@ def cmd_verdict(args: argparse.Namespace) -> int:
     sim = None
     if not args.no_sim:
         print("conferindo o ponto nominal na simulacao...")
-        sim = simulate_nominal(robot, report.parts, scenario, mission, base_dir=base)
-        for row in sim.rows:
+        try:
+            sim = simulate_nominal(robot, report.parts, scenario, mission, base_dir=base)
+        except (ValueError, CompileError) as exc:
+            # Conferencia contra a simulacao so existe para veiculo em plano ou rampa.
+            print(f"  sem conferencia na simulacao: {exc}")
+            sim = None
+        for row in sim.rows if sim is not None else []:
             print(
                 f"  {row.label:22s} analitico {row.analytic:8.3f}  simulado {row.simulated:8.3f} "
                 f"{row.unit}  ({row.difference:+.1%})"

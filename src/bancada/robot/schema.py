@@ -153,6 +153,9 @@ class Robot(BaseModel):
     pieces: dict[str, PecaDoc] = {}
     # Referencia ao controlador (Fase 3). Vazio na Fase 1: comando em malha aberta.
     controller: str | None = None
+    # Como a raiz se liga ao mundo. "free": junta livre (veiculo, robo com pernas).
+    # "fixed": a raiz fica presa ao mundo, sem junta (braco de mesa parafusado).
+    base: Literal["free", "fixed"] = "free"
 
     @model_validator(mode="before")
     @classmethod

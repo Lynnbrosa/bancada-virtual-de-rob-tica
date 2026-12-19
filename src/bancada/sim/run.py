@@ -213,7 +213,10 @@ def run(
         out["motor_speed"][k] = omega
         out["consumed_charge"][k] = consumed
         out["position"][k] = data.xpos[root_id]
-        out["uphill_velocity"][k] = float(data.qvel[0:3] @ compiled.uphill)
+        # Raiz livre: qvel[0:3] e a velocidade linear dela. Base fixa: a raiz nao
+        # anda, e qvel[0:3] seriam velocidades de junta.
+        if not compiled.fixed_base:
+            out["uphill_velocity"][k] = float(data.qvel[0:3] @ compiled.uphill)
         out["up_alignment"][k] = float(data.xmat[root_id].reshape(3, 3)[:, 2] @ normal)
         if observer is not None:
             observer(
