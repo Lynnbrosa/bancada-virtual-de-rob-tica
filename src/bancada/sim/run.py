@@ -1,0 +1,186 @@
+"""O laco de acoplamento eletromecanico (ARCHITECTURE.md, secao 6).
+
+Quem e dono do que: o MuJoCo e dono de posicao, velocidade e contato. Este
+modulo e dono de corrente, tensao do barramento, carga da bateria e
+temperaturas. O MuJoCo so recebe torque.
+
+A cada passo dt:
+  1. le a velocidade das juntas acionadas;
+  2. pede o ciclo de trabalho ao controlador;
+  3. resolve o barramento (bateria, drivers e motores juntos);
+  4. protecao de subtensao dos drivers;
+  5. aplica o torque e avanca a fisica;
+  6. integra carga consumida e temperaturas.
+
+O torque do motor depende da velocidade (forca contraeletromotriz). Aplicar isso
+de forma explicita e instavel numa roda leve e solta: o "amortecimento"
+equivalente Kt * Ke / R vezes dt, dividido pela inercia da roda, passa de 2.
+Por isso o torque e entregue ao MuJoCo em duas partes: a parte constante no
+passo como comando do atuador, e a parte proporcional a velocidade como
+amortecimento da junta, que o integrador implicitfast trata de forma implicita.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import mujoco
+import numpy as np
+
+from bancada.power.battery import battery_model
+from bancada.power.bus import BusInputs, BusParams, solve_bus
+from bancada.power.motor import derive_motor_constants
+from bancada.power.thermal import ThermalNode, copper_resistance_factor
+from bancada.robot.compile import Compiled
+
+# (tempo em s, velocidade das juntas acionadas em rad/s) -> ciclo de trabalho por motor.
+Controller = Callable[[float, np.ndarray], np.ndarray]
+
+
+@dataclass
+class Trace:
+    """Series temporais de uma simulacao. Tudo em SI."""
+
+    time: np.ndarray
+    bus_voltage: np.ndarray
+    battery_current: np.ndarray
+    motor_current: np.ndarray  # (passos, motores)
+    motor_torque: np.ndarray  # torque eletromagnetico Kt * I
+    motor_speed: np.ndarray
+    winding_temperature: np.ndarray  # nan onde o motor nao tem dados termicos
+    consumed_charge: np.ndarray  # C
+    position: np.ndarray  # (passos, 3) da raiz, no mundo
+    uphill_velocity: np.ndarray  # velocidade da raiz na direcao morro acima
+    up_alignment: np.ndarray  # cosseno entre o "para cima" do robo e a normal do chao
+    motor_names: list[str]
+    # Avisos que qualquer leitor do resultado precisa ver.
+    flags: dict[str, bool] = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
+
+
+def run(
+    compiled: Compiled,
+    controller: Controller,
+    duration: float,
+    *,
+    fixed_current: float = 0.0,
+) -> Trace:
+    model = compiled.model
+    data = mujoco.MjData(model)
+    dt = float(model.opt.timestep)
+    steps = round(duration / dt)
+    n = len(compiled.motors)
+    ambient = compiled.scenario.ambient_temperature
+
+    consts = [derive_motor_constants(m.part) for m in compiled.motors]
+    r_ref = np.array([k.resistance for k in consts])
+    kt = np.array([k.kt for k in consts])
+    ke = np.array([k.ke for k in consts])
+    drivers = [m.driver_part for m in compiled.motors]
+    r_drv = np.array([d.on_resistance.si if d.on_resistance else 0.0 for d in drivers])
+    v_drop = np.array([d.voltage_drop.si if d.voltage_drop else 0.0 for d in drivers])
+    i_lim = np.array([d.peak_current.si for d in drivers])
+    uv_off = np.array(
+        [d.undervoltage_shutdown.si if d.undervoltage_shutdown else -np.inf for d in drivers]
+    )
+    battery = battery_model(compiled.battery)
+    dofs = np.array([m.dof for m in compiled.motors])
+    act = np.array([m.actuator_id for m in compiled.motors])
+
+    nodes: list[ThermalNode | None] = []
+    for m in compiled.motors:
+        rth, cth = m.part.thermal_resistance_winding_ambient, m.part.thermal_capacitance
+        nodes.append(ThermalNode(rth.si, cth.si) if rth and cth else None)
+    temperature = np.full(n, ambient)
+
+    notes = []
+    if battery.voc_model != "curva":
+        notes.append(f"tensao em aberto da bateria pelo modelo '{battery.voc_model}' (sem curva)")
+    if any(m.part.rotor_inertia is None for m in compiled.motors):
+        notes.append(
+            "motor sem inercia do rotor: usado o valor padrao de regularizacao; resultados "
+            "de regime nao dependem dele, mas aceleracao e tempo de resposta nao sao validos"
+        )
+    if any(node is None for node in nodes):
+        notes.append("motor sem dados termicos: aquecimento do enrolamento nao simulado")
+
+    root_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, compiled.root_body)
+    normal = compiled.world_rotation @ np.array([0.0, 0.0, 1.0])
+    out = {
+        "bus_voltage": np.zeros(steps),
+        "battery_current": np.zeros(steps),
+        "motor_current": np.zeros((steps, n)),
+        "motor_torque": np.zeros((steps, n)),
+        "motor_speed": np.zeros((steps, n)),
+        "winding_temperature": np.full((steps, n), np.nan),
+        "consumed_charge": np.zeros(steps),
+        "position": np.zeros((steps, 3)),
+        "uphill_velocity": np.zeros(steps),
+        "up_alignment": np.zeros(steps),
+    }
+    consumed = 0.0
+    undervoltage = current_limited = over_discharge = False
+
+    for k in range(steps):
+        t = k * dt
+        omega = data.qvel[dofs].copy()
+        duty = np.asarray(controller(t, omega), dtype=float)
+        r_motor = r_ref * np.array(
+            [
+                copper_resistance_factor(temperature[i], ambient) if nodes[i] else 1.0
+                for i in range(n)
+            ]
+        )
+        params = BusParams(
+            r_motor, kt, ke, r_drv, v_drop, i_lim, battery.internal_resistance, fixed_current
+        )
+        voc = battery.voc(min(consumed / battery.capacity, 1.0))
+        enabled = np.ones(n, dtype=bool)
+        sol = solve_bus(params, BusInputs(voc, duty, omega, enabled))
+        # Subtensao: se o barramento cai abaixo do limiar, as pontes daquele limiar
+        # desligam neste passo. Com elas desligadas a tensao volta a subir, entao o
+        # estado e reavaliado a cada passo; enquanto a carga pedir mais do que a
+        # bateria sustenta, o motor fica sem torque (leitura conservadora do
+        # liga-desliga que o chip real faria).
+        tripped = sol.bus_voltage < uv_off
+        if tripped.any():
+            undervoltage = True
+            enabled = ~tripped
+            sol = solve_bus(params, BusInputs(voc, duty, omega, enabled))
+        current_limited |= bool(sol.current_limited.any())
+        over_discharge |= sol.battery_current > battery.max_discharge_current
+
+        data.ctrl[act] = sol.torque_at_rest
+        model.dof_damping[dofs] = sol.damping
+        mujoco.mj_step(model, data)
+
+        consumed += sol.battery_current * dt
+        for i, node in enumerate(nodes):
+            if node is not None:
+                # Perda por efeito Joule no enrolamento: P = R * I^2.
+                loss = r_motor[i] * sol.motor_current[i] ** 2
+                temperature[i] = node.step(temperature[i], loss, ambient, dt)
+                out["winding_temperature"][k, i] = temperature[i]
+
+        out["bus_voltage"][k] = sol.bus_voltage
+        out["battery_current"][k] = sol.battery_current
+        out["motor_current"][k] = sol.motor_current
+        out["motor_torque"][k] = sol.em_torque
+        out["motor_speed"][k] = omega
+        out["consumed_charge"][k] = consumed
+        out["position"][k] = data.xpos[root_id]
+        out["uphill_velocity"][k] = float(data.qvel[0:3] @ compiled.uphill)
+        out["up_alignment"][k] = float(data.xmat[root_id].reshape(3, 3)[:, 2] @ normal)
+
+    return Trace(
+        time=np.arange(steps) * dt,
+        motor_names=[m.mount for m in compiled.motors],
+        flags={
+            "driver_undervoltage": undervoltage,
+            "driver_current_limited": current_limited,
+            "battery_over_max_discharge": bool(over_discharge),
+        },
+        notes=notes,
+        **out,
+    )

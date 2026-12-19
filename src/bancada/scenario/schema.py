@@ -6,9 +6,10 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from bancada.core.quantity import quantity_of
+from bancada.core.units import parse_dimensioned
 from bancada.robot.schema import Angle, Length
 
 Friction = quantity_of("dimensionless")
@@ -40,5 +41,12 @@ class Scenario(BaseModel):
     name: str
     world: World
     # Constante documentada: gravidade padrao 9.80665 m/s^2 (CGPM 1901).
-    # Pode ser trocada por cenario (Lua, Marte), sempre em texto com unidade.
-    gravity: Annotated[float, Field(gt=0)] = 9.80665
+    # Pode ser trocada por cenario (Lua, Marte), em texto com unidade.
+    gravity: Annotated[float, BeforeValidator(lambda v: parse_dimensioned(v, "m/s^2"))] = Field(
+        default="9.80665 m/s^2", validate_default=True
+    )
+    # Temperatura ambiente. Tambem e a temperatura de referencia das resistencias
+    # de datasheet (os datasheets usados informam valores a 25 degC).
+    ambient_temperature: Annotated[float, BeforeValidator(lambda v: parse_dimensioned(v, "K"))] = (
+        Field(default="25 degC", validate_default=True)
+    )

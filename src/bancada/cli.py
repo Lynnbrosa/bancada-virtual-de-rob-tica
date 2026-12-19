@@ -1,14 +1,15 @@
-"""CLI. Fase 0: validar e listar a biblioteca de pecas."""
+"""CLI: biblioteca de pecas e o teste de inclinacao maxima."""
 
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import sys
 from pathlib import Path
 
 from bancada import __version__
-from bancada.parts import load_library
+from bancada.parts import ReviewStatus, load_library
 
 
 def _parts_dir(arg: str | None) -> Path:
@@ -35,6 +36,90 @@ def cmd_parts_list(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
+def cmd_incline(args: argparse.Namespace) -> int:
+    # Importa aqui para que os comandos de pecas nao carreguem o MuJoCo.
+    from bancada.analytic import max_incline
+    from bancada.io import load_robot, load_scenario
+    from bancada.robot.compile import compile_robot
+    from bancada.sim.incline import climb, max_incline_sim, vehicle_case
+
+    report = load_library(_parts_dir(args.parts))
+    if not report.ok:
+        print("biblioteca com erro; rode 'bancada parts validate'", file=sys.stderr)
+        return 1
+    robot_path = Path(args.robot)
+    robot = load_robot(robot_path)
+    scenario = load_scenario(Path(args.scenario))
+    base = robot_path.parent
+    compiled = compile_robot(robot, report.parts, scenario, base_dir=base)
+    case = vehicle_case(compiled)
+    analytic = max_incline(case)
+    deg = math.degrees
+
+    print(f"robo: {robot.name}   massa {case.mass:.3f} kg   atrito {case.friction:.2f}")
+    print(
+        f"centro de massa: {case.com_from_rear * 1000:.0f} mm a frente do eixo traseiro, "
+        f"{case.com_height * 1000:.0f} mm de altura; entre-eixos {case.wheelbase * 1000:.0f} mm"
+    )
+    print("calculo analitico:")
+    print(f"  limite de tracao      {deg(analytic.traction_angle):6.2f} graus")
+    torque = (
+        "sobra torque"
+        if analytic.torque_angle >= math.pi / 2 - 1e-9
+        else (f"{deg(analytic.torque_angle):6.2f} graus")
+    )
+    print(f"  limite de torque      {torque}")
+    print(f"  limite de tombamento  {deg(analytic.tipping_angle):6.2f} graus")
+    print(
+        f"  inclinacao maxima     {deg(analytic.angle):6.2f} graus, limitada por {analytic.binding}"
+    )
+
+    lo, hi = 0.8 * analytic.angle, min(1.2 * analytic.angle, math.radians(89))
+    simulated = max_incline_sim(
+        robot, report.parts, scenario, lo=lo, hi=hi, tolerance=math.radians(0.1), base_dir=base
+    )
+    error = (simulated - analytic.angle) / analytic.angle
+    print(
+        f"simulacao:              {deg(simulated):6.2f} graus  "
+        f"({error:+.1%} em relacao ao analitico)"
+    )
+
+    _, trace, _ = climb(robot, report.parts, scenario, simulated, base)
+    last = trace.time >= trace.time[-1] - 1.0
+    print(
+        f"no angulo maximo: barramento {trace.bus_voltage[last].mean():.2f} V, "
+        f"bateria {trace.battery_current[last].mean():.2f} A, "
+        f"motor {trace.motor_current[last].mean():.2f} A cada"
+    )
+    for name, on in trace.flags.items():
+        if on:
+            print(f"AVISO: {name}")
+    for note in trace.notes:
+        print(f"nota: {note}")
+    used = {m.part for m in robot.mounts}
+    pending = sorted(p for p in used if report.parts[p].review_status is not ReviewStatus.APROVADO)
+    if pending:
+        print(f"nota: pecas ainda nao revisadas: {', '.join(pending)}")
+    world = scenario.world
+    print(
+        f"nota: o atrito do cenario e '{world.friction.confidence.value}'; se a tracao e o "
+        "limite, o resultado vale o que esse numero valer"
+    )
+    return 0
+
+
+def cmd_scenario_set_friction(args: argparse.Namespace) -> int:
+    from bancada.scenario.measure import record_friction
+
+    try:
+        mean, tol = record_friction(Path(args.scenario), args.angles, args.note)
+    except ValueError as exc:
+        print(f"erro: {exc}", file=sys.stderr)
+        return 2
+    print(f"atrito gravado em {args.scenario}: {mean:.3f} (+-{tol:.1%}), confianca medido")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bancada")
     parser.add_argument("--version", action="version", version=__version__)
@@ -50,6 +135,23 @@ def build_parser() -> argparse.ArgumentParser:
     list_ = parts_sub.add_parser("list", help="lista as pecas validas")
     list_.add_argument("dir", nargs="?")
     list_.set_defaults(func=cmd_parts_list)
+
+    scenario = sub.add_parser("scenario", help="cenarios")
+    scenario_sub = scenario.add_subparsers(dest="scenario_command", required=True)
+    friction = scenario_sub.add_parser(
+        "set-friction",
+        help="grava o atrito medido em plano inclinado (angulos de escorregamento, em graus)",
+    )
+    friction.add_argument("scenario", help="arquivo do cenario a atualizar")
+    friction.add_argument("angles", nargs="+", type=float, help="um angulo por repeticao")
+    friction.add_argument("--note", help="observacao sobre o ensaio (piso, roda, carga)")
+    friction.set_defaults(func=cmd_scenario_set_friction)
+
+    incline = sub.add_parser("incline", help="inclinacao maxima: analitico e simulado")
+    incline.add_argument("robot", help="arquivo do robo (YAML ou JSON)")
+    incline.add_argument("scenario", help="arquivo do cenario, com mundo do tipo rampa")
+    incline.add_argument("--parts", help="pasta da biblioteca (default: ./parts)")
+    incline.set_defaults(func=cmd_incline)
     return parser
 
 

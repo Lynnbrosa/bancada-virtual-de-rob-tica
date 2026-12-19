@@ -10,6 +10,8 @@ dependencies = [
     "pydantic>=2.7,<3",
     "pint>=0.24",
     "pyyaml>=6",
+    "mujoco>=3.3",
+    "numpy>=2.5.5",
 ]
 
 [project.optional-dependencies]

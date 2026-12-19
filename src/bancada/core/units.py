@@ -10,7 +10,9 @@ import pint
 
 # Um unico registro para o processo todo. Quantidades de registros diferentes
 # nao se misturam no pint, entao ninguem cria outro.
-ureg = pint.UnitRegistry()
+# autoconvert_offset_to_baseunit: deixa "25 degC" virar kelvin absoluto na leitura
+# de texto, em vez de o pint recusar a multiplicacao 25 * degC.
+ureg = pint.UnitRegistry(autoconvert_offset_to_baseunit=True)
 
 
 class DimensionError(ValueError):

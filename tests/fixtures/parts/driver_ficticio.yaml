@@ -29,3 +29,8 @@ on_resistance:
   unit: mohm
   source: {url: "https://example.com/drv.pdf", page: 4}
   confidence: datasheet
+mass:
+  value: 20
+  unit: g
+  source: {note: "valor ficticio para os testes"}
+  confidence: estimado

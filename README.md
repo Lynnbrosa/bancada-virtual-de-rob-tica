@@ -3,7 +3,8 @@
 Bancada virtual de robótica: o lugar onde se cria um robô do zero e se sabe,
 antes de gastar um real, se ele funciona. Nome provisório.
 
-Estado: Fase 0 (arquitetura, schemas, CI). Nada simula ainda.
+Estado: Fase 1. Simula um robô de rodas numa rampa, com motor, driver e bateria
+acoplados à física, e confere a inclinação máxima contra o cálculo analítico.
 Leia [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Rodar
@@ -11,7 +12,8 @@ Leia [ARCHITECTURE.md](ARCHITECTURE.md).
 ```
 uv sync --extra dev
 uv run pytest
-uv run bancada parts validate tests/fixtures/parts
+uv run bancada parts validate parts
+uv run bancada incline examples/robo_4_rodas/robo.yaml examples/robo_4_rodas/rampa.yaml
 ```
 
 ## A regra
