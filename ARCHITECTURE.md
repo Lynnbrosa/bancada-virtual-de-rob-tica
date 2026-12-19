@@ -932,3 +932,65 @@ O que saiu diferente do desenho acima vale mais que o desenho; os nomes abaixo s
 - Não há checagem de interferência no encaixe em si; ela é feita por interseção de sólidos no item 6.
 
 **Servidor.** `/api/parts` devolve a geometria de cada peça em SI; `/api/wiring` checa as ligações sem compilar; `/api/wiring/expand` troca fios de terminal por fios de pino; `/api/fit` resolve um encaixe ou devolve o motivo.
+
+### Passos 4 a 8: o que foi construído (2026-12-19)
+
+| Item | Critério de pronto | Situação |
+|---|---|---|
+| 1. Corpo, fixação e pinos | 3 peças validam; peça sem fonte recusada | passa em teste |
+| 2. Importação de STEP | STEP do 37D gera GLB; dimensões dentro de 1% | passa com o STEP real neste PC; no CI, STEP sintético |
+| 3. Catálogo e encaixe | erro abaixo de 0,01 mm e 0,01 grau | passa (erro abaixo de 1e-12 m) |
+| 4. Vista elétrica | ligar pela vista gera o documento do `robo_4_rodas`; teste por erro | passa no navegador (Chromium) |
+| 5. Oficina | caixa, cilindro e furo batem com a fórmula; mudar parâmetro refaz | kernel passa; tela no navegador conferida pelo e2e do item 8 |
+| 6. Modelos prontos | suporte encaixa no 37D com interseção zero | passa contra o corpo de reserva; contra o STEP real só onde o arquivo foi baixado |
+| 7. Exportação | STL estanque com o volume do sólido | passa |
+| 8. Tudo na simulação | e2e ponta a ponta | ver o relatório da tela da oficina |
+
+- `robot/solid.py`: corpo sólido com massa e inércia do sólido exato; colisão pelo fecho convexo, ou por decomposição convexa (CoACD) quando o fecho enche menos de 90% do volume. Cache por documento e material: o Monte Carlo e o servidor recompilam o mesmo robô muitas vezes.
+- `cad/templates.py`: suporte do 37D, cubo para eixo D, roda, placa de chassi, berço de bateria e caixa com canal de o-ring. O eixo do 37D tem chanfro só nos últimos 12 mm (`flat_length`); cubo e roda abrem a boca do furo redonda no trecho junto ao ressalto.
+- `examples/robo_4_rodas_oficina`: chassi como placa da oficina, mesmas massas; inclinação e vereditos iguais aos do `robo_4_rodas` dentro de 1%. `robo_completo.yaml` traz suportes e cubos; a primeira compilação leva minutos (decomposição convexa) e os vereditos não foram rodados nele.
+- Material `generico.pla`: densidade e módulo típicos, `estimado`, `nao_revisado`. Com massa explícita no corpo, a densidade só distribui a inércia.
+- Cena 3D: tapete de medida em mm, ângulo da rampa cotado, rastro com distância, materiais só visuais. O modelo do fabricante aparece quando baixado (`GET /api/parts/{id}/model.glb`); sem ele, o corpo de reserva.
+
+## 22. Fase 7: mundos, fluidos, lote na GPU, controle, aprendizado e dados sintéticos
+
+| Critério | Situação |
+|---|---|
+| Empuxo contra Arquimedes | passa (linha d'água dentro de 0,01 mm; momento metacêntrico 0,025%) |
+| Velocidade terminal contra arrasto analítico | passa (0,01% em regime; 0,5% no transitório) |
+| Máscaras e caixas contra a geometria | passa neste PC (1 px por aresta); no CI, job `render` com EGL, ainda não rodado |
+| Lote na GPU contra a CPU (pendente da Fase 6) | passa: 1e-4 nas séries, 2e-4 na distância; com escorregamento só as integrais conferem |
+| Política treinada supera o controlador clássico | supera o PID de velocidade ajustado (-12% de energia, intervalos separados); perde por 4,6 J para um limitador de tensão clássico com a mesma observação. **Decisão do dono.** |
+
+- `scenario/worlds.py` gera o chão de cada mundo (arena, degraus, terreno, cano, água, vento, areia, lama, varredura); plano e rampa geram o mesmo MJCF de antes. `physics/fluid.py` aplica empuxo e arrasto a cada passo em `sim/run.py`.
+- Areia e lama são aproximações (`world_approximate` no relatório). O afundamento só vale parado e não depende de massa nem de pressão. O cano é um polígono de placas: rolamento ao longo do eixo conferido, movimento lateral não.
+- Coeficientes de arrasto de tabela citados de memória: conferir na fonte antes de tratar como fonte.
+- Fora de plano e rampa, os vereditos que usam os modelos de piso saem não avaliados; custo e peso valem. Robô sem rodas (braço, quadrúpede) também: os vereditos de veículo saem não avaliados.
+- `physics/batch.py`: MuJoCo Warp (extra `gpu`), até 4,7 milhões de passos por segundo com 4096 mundos na RTX 5060.
+- `control/`: PID com anti-windup, pure pursuit, cinemática inversa por mínimos quadrados amortecidos, LQR.
+- `learn/`: ambiente de subida, CEM, câmeras com intrínsecos da peça, dados sintéticos em COCO com máscaras, caixas e profundidade.
+- Exemplos: `crawler_tubulacao` (esteiras aproximadas por rodas, sem câmera), `braco_de_mesa` (ponta a 0,14 mm do alvo), `quadrupede` (em pé por PID). O motor 37D substitui servos que a biblioteca não tem.
+
+## 23. Fase 8: eletrônica e estrutura
+
+| Critério | Situação |
+|---|---|
+| Divisor e filtro RC no ngspice contra a fórmula | escrito; roda só no CI (job `circuit`), sem ngspice neste PC |
+| Ponte H no ngspice contra o módulo 4 | idem |
+| Viga em balanço contra a teoria de vigas | passa (flecha -0,34%, tensão +0,76%, tolerância 2%) |
+| Netlist do KiCad importada; esquema gerado abre no `kicad-cli` | netlist passa; `.kicad_sch` gerado e conferido por releitura; abrir no `kicad-cli` só no CI (job `kicad`) |
+
+- `circuit/`: ponte própria para o ngspice, leitura de netlist do KiCad, checagens, geração de netlist e de esquema (`.kicad_sch` no formato do KiCad 7, que as versões 8 a 10 abrem).
+- `structure/`: elementos finitos com scikit-fem e malha por pytetwild (`<0.3`, para não puxar vtk). O tetgen foi descartado porque o binário é AGPL. Peça impressa sempre sai `nao_validado`: não há ensaio de orientação e preenchimento.
+
+## 24. Fase 9: da tela para a bancada e gêmeo digital
+
+| Critério | Situação |
+|---|---|
+| STL e 3MF estanques com o volume do sólido | STL passa (placa do exemplo: erro de volume 9e-7); 3MF sai do mesmo sólido, sem conferência própria |
+| Calibração recupera parâmetros alterados e reduz o erro | passa com telemetria sintética (atrito, resistência interna e inércia do rotor dentro de 0,36%, tolerância 3%) |
+
+- `bancada twin compare|calibrate` e `bancada deliver [--with-parts]`: lista de compras, manual, firmware empacotado e peças da oficina em STEP, STL e 3MF orientados.
+- `server/live.py`: WebSocket `/api/twin` com real e simulado lado a lado; com `BANCADA_DRY_RUN` no padrão não abre porta nem rede.
+- O firmware emite o quadro 0x83 quando o PC pede; corrente e IMU não existem na HAL, então a calibração ao vivo fica sem corrente.
+- Nada foi conferido com robô físico: a calibração é simulação contra simulação, então o erro do próprio modelo não aparece.
