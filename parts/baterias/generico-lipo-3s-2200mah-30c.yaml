@@ -1,0 +1,60 @@
+# Pack generico pela especificacao de compra (D6): LiPo 3S 2200 mAh, minimo 30C.
+# Nao e um modelo de fabricante. Packs de hobby nao tem datasheet com resistencia
+# interna; quando o pack for comprado, este arquivo vira o daquele pack e os
+# valores estimados passam a medidos.
+id: generico.lipo-3s-2200mah-30c
+category: battery
+manufacturer: generico
+model: LiPo 3S 2200 mAh 30C
+chemistry: lipo
+review_status: nao_revisado
+nominal_voltage:
+  value: 11.1
+  unit: V
+  source:
+    url: "https://www.grepow.com/blog/what-is-the-voltage-of-a-lipo-battery.html"
+    note: "3 celulas x 3,7 V nominais"
+  confidence: datasheet
+full_charge_voltage:
+  value: 12.6
+  unit: V
+  source:
+    url: "https://www.grepow.com/blog/what-is-the-voltage-of-a-lipo-battery.html"
+    note: "3 celulas x 4,2 V"
+  confidence: datasheet
+cutoff_voltage:
+  value: 9.0
+  unit: V
+  source:
+    url: "https://www.freeflysystems.com/wp-content/uploads/2021/11/Gensace_safety_manual.pdf"
+    page: 11
+    note: "3 celulas x 3,0 V, piso de descarga do manual de seguranca Grepow/Gens ace"
+  confidence: datasheet
+capacity:
+  value: 2200
+  unit: mA*h
+  source: {note: "valor nominal da especificacao de compra; a capacidade real do pack sera medida"}
+  confidence: estimado
+max_discharge_current:
+  value: 66
+  unit: A
+  source: {note: "30C x 2,2 Ah; taxa C de pack de hobby e nominal, nao garantida"}
+  confidence: estimado
+internal_resistance:
+  # Nenhuma fonte verificavel encontrada. Ordem de grandeza: celulas desta classe
+  # costumam medir de 5 a 12 mohm cada em corrente continua, mais cabos e conector.
+  # E o parametro mais incerto do robo e o primeiro a calibrar.
+  value: 30
+  unit: mohm
+  source:
+    note: "ordem de grandeza sem fonte verificavel; medir por degrau de carga com tensao e corrente no barramento"
+  confidence: estimado
+  tol_rel: 0.6
+mass:
+  value: 166
+  unit: g
+  source:
+    url: "https://www.horizonhobby.com/SPMX22003S30.html"
+    note: "referencia de um pack da mesma especificacao (Spektrum SPMX22003S30, 165,56 g); nao e o pack do robo"
+  confidence: estimado
+  tol_rel: 0.15

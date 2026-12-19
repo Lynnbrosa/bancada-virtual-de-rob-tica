@@ -26,6 +26,8 @@ Mass = quantity_of("kg")
 Charge = quantity_of("A*h")
 Temperature = quantity_of("K")
 ThermalResistance = quantity_of("K/W")
+HeatCapacity = quantity_of("J/K")
+Inertia = quantity_of("kg*m^2")
 Dimensionless = quantity_of("dimensionless")
 
 
@@ -103,7 +105,15 @@ class DCGearMotor(PartBase):
     stall_current: Current
     gear_ratio: Dimensionless
     terminal_resistance: Resistance | None = None
+    # Inercia do rotor e da reducao refletida no eixo de saida (J_rotor * reducao^2).
+    # Costuma ser dezenas de vezes maior que a inercia da propria roda. Nao muda
+    # resultados de regime. Ausente, a simulacao usa um valor padrao de
+    # regularizacao (robot/compile.py) e marca os transitorios como nao validos.
+    rotor_inertia: Inertia | None = None
+    # Modelo termico de um no (enrolamento para o ambiente). Sem os dois valores,
+    # o termico do motor nao e simulado e o relatorio diz isso.
     thermal_resistance_winding_ambient: ThermalResistance | None = None
+    thermal_capacitance: HeatCapacity | None = None
     max_winding_temperature: Temperature | None = None
 
 
@@ -117,6 +127,9 @@ class Battery(PartBase):
     internal_resistance: Resistance
     max_discharge_current: Current
     cutoff_voltage: Voltage
+    # Tensao em aberto com carga completa. Sem curva de descarga, a tensao em
+    # aberto e interpolada linearmente entre este valor e cutoff_voltage.
+    full_charge_voltage: Voltage | None = None
     # x: fracao de carga consumida (0 a 1), y: tensao em circuito aberto.
     discharge_curve: Curve | None = None
 
@@ -141,6 +154,13 @@ class MotorDriver(PartBase):
     # queda de tensao. Um dos dois e obrigatorio.
     on_resistance: Resistance | None = None
     voltage_drop: Voltage | None = None
+    # Protecao de subtensao: abaixo do limiar a ponte desliga e o motor fica solto;
+    # religa quando a tensao passa do limiar mais a histerese.
+    undervoltage_shutdown: Voltage | None = None
+    undervoltage_hysteresis: Voltage | None = None
+    thermal_resistance_junction_ambient: ThermalResistance | None = None
+    thermal_capacitance: HeatCapacity | None = None
+    max_junction_temperature: Temperature | None = None
 
     @model_validator(mode="after")
     def _one_loss_model(self) -> MotorDriver:

@@ -2,7 +2,7 @@
 
 Bancada virtual de robótica. Nome do pacote: `bancada`.
 
-Estado deste documento: Fase 0 aprovada em 2026-12-18, com as decisões D1 a D6 registradas na seção 12. Nada além da Fase 0 foi construído.
+Estado deste documento: Fase 0 aprovada em 2026-12-18, com as decisões D1 a D6 registradas na seção 12. Fase 1 construída e aguardando revisão (seção 15).
 Pesquisa feita em 2026-12-18. Versões e licenças abaixo foram lidas nessa data nas páginas indicadas; o que não foi confirmado em fonte primária está marcado como "não verificado".
 
 ## 1. A regra que segura tudo
@@ -139,6 +139,8 @@ src/bancada/
   physics/     interface Backend; MuJoCo CPU; MuJoCo Warp em lote                   [Fase 1, lote na 6]
   power/       motor, driver, bateria, térmico, brownout                            [Fase 1]
   sim/         o laço de acoplamento (seção 6)                                      [Fase 1]
+  analytic/    casos analíticos de referência (inclinação máxima)                   [Fase 1]
+  io.py        leitura dos arquivos de robô e cenário                               [Fase 1]
   verdict/     testes, Monte Carlo, gargalo, sugestão; relatório HTML               [schema na 0, resto na 2]
   firmware/    ponte SIL e HIL; o código C++ fica em firmware/ na raiz              [Fase 3]
   ingest/      datasheet PDF para arquivo de peça não revisado                      [Fase 4]
@@ -194,7 +196,7 @@ A cada passo de física `dt` (ponto de partida 1 ms, parâmetro do cenário):
 
 1. Ler as velocidades das juntas acionadas.
 2. Se for tique do firmware (frequência de loop configurada, múltiplo inteiro de `dt`): entregar leituras de sensor com ruído, atraso e quantização; receber PWM.
-3. Resolver o barramento num sistema só, sem atraso de um passo: tensão em aberto da bateria pela carga, menos a queda na resistência interna pela soma das correntes; em cada motor, tensão aplicada menos força contraeletromotriz menos queda do driver, dividida pela resistência, com o limite de corrente do driver. Para motores idênticos sem saturação o sistema é linear e tem solução fechada; com limite de corrente, resolve por casos.
+3. Resolver o barramento num sistema só, sem atraso de um passo: tensão em aberto da bateria pela carga, menos a queda na resistência interna pela corrente total (ciclo de trabalho vezes a corrente de cada motor, mais o consumo fixo); em cada motor, tensão aplicada menos força contraeletromotriz menos queda do driver, dividida pela resistência, com o limite de corrente do driver. Para motores idênticos sem saturação o sistema é linear e tem solução fechada; com limite de corrente, resolve por casos.
 4. Brownout: se o barramento cai abaixo do mínimo do regulador ou do microcontrolador pelo tempo de retenção da peça, o controlador reinicia e os PWMs vão a zero.
 5. Torque do motor = constante de torque vezes corrente, menos perdas da redução. Aplicar e avançar a física.
 6. Integrar carga consumida e o térmico (rede RC de primeira ordem por motor, driver e bateria, perdas por efeito Joule). O térmico pode rodar a cada N passos.
@@ -262,7 +264,7 @@ Tolerâncias padrão do Monte Carlo quando a peça não declara a sua (convenç�
 | D3 | Licença | Apache-2.0. Não importar código GPL; uso por subprocesso é permitido |
 | D4 | Piso de Python | 3.12. O CI testa 3.12 e 3.13 |
 | D5 | Nome | Pacote `bancada`; repositório `Lynnbrosa/bancada-virtual-de-rob-tica` |
-| D6 | Peças da Fase 1 | Motor Pololu 37D 12 V 50:1, bateria LiPo 3S 2200 mAh, driver VNH5019 (recomendado abaixo) |
+| D6 | Peças da Fase 1 | Motor Pololu 37D 12 V 50:1 com encoder (item 4753), bateria LiPo 3S 2200 mAh de 30C ou mais, duas placas duplas Pololu VNH5019 (item 2507), um motor por canal |
 
 ### D6: escolha do driver
 
@@ -297,7 +299,7 @@ Consequências para a Fase 1, já anotadas:
 - Com o barramento afundando, o desligamento por subtensão do driver (até 5,5 V) entra no modelo junto com o brownout do microcontrolador.
 - A leitura de corrente do driver não é especificada abaixo de 3 A, e o motor trabalha entre 0,12 e 2,7 A na faixa recomendada. Leitura de corrente simulada nessa faixa sai como `nao_validado`; para telemetria confiável o robô precisa de um sensor de corrente dedicado.
 
-Ainda falta confirmar, antes de criar os arquivos das peças: o modelo exato do pack LiPo (marca e taxa de descarga em C), a variante do motor (com ou sem encoder) e o formato da placa do driver (quatro placas simples ou duas duplas). Não verificado nesta pesquisa: situação do VNH5019 e do BTS7960 nos sites dos fabricantes (as páginas não abriram) e as condições de teste dos 12 A da Pololu.
+A resistência interna da bateria entra como `estimado` até ser medida. As divergências entre os documentos da Pololu entram como tolerância dos parâmetros. Os arquivos das três peças estão em `parts/`, todos `nao_revisado` até você aprovar. Não verificado nesta pesquisa: situação do VNH5019 e do BTS7960 nos sites dos fabricantes (as páginas não abriram) e as condições de teste dos 12 A da Pololu.
 
 ## 13. Fases e critério de pronto
 
@@ -336,3 +338,69 @@ Teste: três variantes do mesmo robô, cada uma construída para que um limite d
 - Configuração por variável de ambiente ou arquivo; `.env.example` só com placeholders.
 - Toda fórmula física com comentário de origem e teste contra caso analítico; o CI falha sem o teste.
 - Edição cirúrgica por fase. Sem em-dash, sem emoji, sem trailer de coautoria nos commits.
+
+## 15. Fase 1: o que foi construído e o que ela mostrou
+
+Estado: critério de pronto atendido em teste automatizado. Aguardando sua revisão para fechar.
+
+### Resultado
+
+A inclinação máxima simulada bate com o cálculo analítico em todos os regimes que podem limitar a subida. Cada caso roda duas simulações: a 95% do ângulo analítico o robô tem que subir, a 105% não pode (`tests/test_incline.py`, `tests/test_example_robot.py`).
+
+| Caso | Quem limita | Analítico | Simulado | Diferença |
+|---|---|---|---|---|
+| Robô exemplo, peças reais, atrito 0,7 | tração | 34,99° | 34,88° | −0,3% |
+| Peças fictícias, robô leve, atrito 0,6 | tração | 30,96° | 30,88° | −0,3% |
+| Peças fictícias, carga de 12 kg | torque, pelo limite de corrente do driver | 23,86° | 23,78° | −0,3% |
+| Peças fictícias, carga de 12 kg, bateria fraca | torque, pela queda de tensão da bateria | coberto pelo teste de 95% e 105% | | dentro de 5% |
+| Peças fictícias, chassi alto | tombamento | 34,40° | 33,37° | −3,0% |
+
+Os ângulos simulados da tabela vêm da busca por bisseção rodada durante o desenvolvimento; o teste automatizado garante a faixa de 5%, não o valor exato.
+
+Para o robô exemplo: sobra torque (os quatro motores entregam muito mais força do que o peso pede) e o tombamento só viria a 62°. O limite é a tração, ou seja, **a inclinação máxima deste robô é o coeficiente de atrito da roda com o piso, que hoje é um chute**. Medir esse atrito vale mais do que qualquer refinamento do modelo. Rode `uv run bancada incline examples/robo_4_rodas/robo.yaml examples/robo_4_rodas/rampa.yaml` para ver o relatório.
+
+### Três coisas que a prova ensinou
+
+1. **Faltava a inércia do rotor.** Sem ela, a roda simulada pesa só a própria roda, dezenas de vezes menos do que o conjunto real com rotor e redução. Roda leve patinando entra em oscilação (a roda quica a 20 Hz e perde contato metade do tempo) e a tração no limite saiu 6,6% abaixo do analítico. A Pololu não publica a inércia do rotor. A solução adotada: campo opcional `rotor_inertia` na peça; quando ausente, a simulação usa um valor padrão documentado (`DEFAULT_ROTOR_INERTIA` em `robot/compile.py`) e avisa. Um teste confere que o resultado de regime não muda com dez vezes mais inércia. Acelerações e tempos de resposta dependem desse valor e ficam não validados até ele ser medido.
+2. **O teste precisa ser quase estático.** Com o comando subindo em 0,5 s, a aceleração da arrancada transferia peso para trás e o robô tombava 14% antes do ângulo estático. O protocolo agora sobe o comando em 4 s. Os 3% que restam no caso de tombamento são, em boa parte, a aceleração residual da subida do comando.
+3. **O datasheet do motor não fecha consigo mesmo.** O texto dá 210 kg·mm de travamento; a reta ajustada da mesma página cruza zero em 200 kg·mm. No ponto de potência máxima o modelo dá 105 rpm e o datasheet informa 98 rpm. A diferença de 5% entrou como tolerância da peça. Nenhum modelo pode ser mais exato do que isso sem medir o motor.
+
+### Decisões de modelo tomadas na Fase 1
+
+- A corrente que a bateria entrega a um motor em PWM é o ciclo de trabalho vezes a corrente do motor (a ponte H se comporta como conversor abaixador). A conservação de energia do barramento é testada.
+- A força contraeletromotriz entra na física como amortecimento da junta, integrado de forma implícita. Aplicada de forma explícita, é instável numa roda solta.
+- O atrito interno do motorredutor (corrente em vazio vezes a constante de torque) entra como atrito seco na junta.
+- A rampa é um plano inclinado infinito para colisão; comprimento e largura do cenário só definem o desenho. A gravidade não é girada.
+- Subtensão do driver: se o barramento cai abaixo do limiar, a ponte desliga naquele passo. Leitura conservadora do liga e desliga que o chip real faria.
+
+### O que a Fase 1 não cobre
+
+- **Térmico com peças reais.** O modelo térmico existe, está acoplado (a resistência do enrolamento sobe com a temperatura) e é testado contra a solução analítica e contra uma integração independente. Mas a Pololu não publica nenhum dado térmico do motor, então o robô exemplo roda sem aquecimento e o relatório diz isso. Fica para a calibração.
+- **Brownout do microcontrolador.** Entra com a peça do microcontrolador, na Fase 3.
+- **Importação de STEP** e massa por material. STL e OBJ funcionam, com inércia conferida contra sólido analítico.
+- **Resistência ao rolamento.** Não modelada, nem na simulação nem no analítico.
+- **Peça de roda.** O exemplo usa cotas de projeto (raio de 45 mm, 30 g). Falta escolher a roda real.
+
+### Sensor de corrente: decisão (2026-12-18)
+
+O sensor do próprio driver não serve na faixa de trabalho (seção 12). Decidido:
+
+**Agora: um INA226 no positivo da bateria**, depois do conector e antes da divisão para as duas placas de driver, com shunt de 2 mΩ e 3 W. Texas Instruments INA226 ([datasheet SBOS547C](https://www.ti.com/lit/ds/symlink/ina226.pdf)): tensão de barramento de 0 a 36 V, faixa do shunt de ±81,92 mV com passo de 2,5 µV, erro de ganho máximo de 0,1%, alimentação de 2,7 a 5,5 V (p. 1 e 5).
+
+- Mede tensão e corrente do barramento no mesmo instante. É o par de números que calibra a resistência interna da bateria (degrau de carga: variação de tensão dividida pela variação de corrente), a capacidade real (integrando a corrente) e a autonomia.
+- Ali a tensão de modo comum é contínua, o uso para o qual o INA226 foi feito.
+- Com 2 mΩ: fundo de escala de 40,96 A, passo de 1,25 mA. Com os quatro motores travados (cerca de 22 A) o shunt dissipa perto de 1 W.
+- Atenção na compra: segundo uma fonte secundária (não verificada em página de vendedor), os módulos baratos de INA226 vêm com shunt de 0,1 Ω, o que dá fundo de escala de 0,82 A. Nesse caso o shunt tem que ser trocado.
+
+**Depois, por motor: direto de INA240**, sem passar pelo INA226. Em série com um dos fios de cada motor a tensão de modo comum chaveia com o PWM (0 a 12,6 V, até 20 kHz); o datasheet do INA226 não especifica rejeição a PWM (só recomenda filtro de entrada e avisa sobre transientes perto dos harmônicos da amostragem de 500 kHz, p. 14), e o INA240 ([datasheet SBOS662C](https://www.ti.com/lit/ds/symlink/ina240.pdf)) é feito para esse ponto: rejeição de modo comum de 93 dB a 50 kHz (p. 5). A saída dele é analógica, então depende do conversor do microcontrolador ou de um conversor externo; isso se decide quando a medição por motor entrar.
+
+- Conferência cruzada que o modelo do barramento dá de graça: a soma do ciclo de trabalho vezes a corrente de cada motor tem que igualar a corrente da bateria menos o consumo fixo.
+- Medir a alimentação de cada placa de driver não separa os motores, porque os dois canais da placa dupla compartilham a entrada.
+
+O pino de leitura de corrente do VNH5019 continua ligado como redundância grosseira acima de 3 A. Preços não foram levantados.
+
+### Pendências que dependem de você
+
+- **Atrito:** ensaio de plano inclinado com 5 repetições. Para registrar: `uv run bancada scenario set-friction examples/robo_4_rodas/rampa.yaml 34.5 35.1 33.8 34.9 35.3` (um ângulo de escorregamento por repetição, em graus). O comando grava a média das tangentes, o desvio padrão como tolerância, a confiança `medido` e o método na fonte.
+- **Roda:** aguardando a escolha da roda real; o exemplo usa cotas de projeto.
+- **Peças:** aprovar os três arquivos em `parts/` (hoje `nao_revisado`).

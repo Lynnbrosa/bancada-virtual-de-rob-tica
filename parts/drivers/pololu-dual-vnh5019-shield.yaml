@@ -1,0 +1,70 @@
+# Pololu item 2507: placa com dois VNH5019A-E (ST), um por canal.
+# Valores do chip vem do datasheet da ST (DocID15701 rev. 11); valores da placa,
+# da pagina da Pololu.
+id: pololu.dual-vnh5019-shield
+category: motor_driver
+manufacturer: Pololu
+model: "Dual VNH5019 Motor Driver Shield for Arduino, item 2507"
+description: Duas pontes H VNH5019A-E numa placa, um motor por canal. Aceita logica de 3,3 V.
+review_status: nao_revisado
+datasheet_url: https://www.st.com/resource/en/datasheet/vnh5019a-e.pdf
+channels: 2
+supply_voltage_min:
+  value: 5.5
+  unit: V
+  source: {url: "https://www.pololu.com/product/2507/specs"}
+  confidence: datasheet
+supply_voltage_max:
+  value: 24
+  unit: V
+  source: {url: "https://www.pololu.com/product/2507/specs"}
+  confidence: datasheet
+continuous_current:
+  value: 12
+  unit: A
+  source:
+    url: "https://www.pololu.com/product/2507/specs"
+    note: "por canal, sem dissipador; condicoes de teste nao informadas"
+  confidence: datasheet
+peak_current:
+  # Limite de corrente do lado alto do chip: minimo 30 A, tipico 50 A, maximo 70 A.
+  # Usa-se o minimo.
+  value: 30
+  unit: A
+  source: {url: "https://www.st.com/resource/en/datasheet/vnh5019a-e.pdf", page: 12}
+  confidence: datasheet
+on_resistance:
+  # Caminho completo da ponte: lado alto 12,0 mohm + lado baixo 6,0 mohm, tipicos
+  # a 25 degC. Maximos de -40 a 150 degC: 26,5 + 11,5 = 38 mohm. Nao inclui
+  # trilhas e conectores da placa.
+  value: 18
+  unit: mohm
+  source:
+    url: "https://www.st.com/resource/en/datasheet/vnh5019a-e.pdf"
+    page: 11
+    note: "soma de RON lado alto e lado baixo, tipicos a 25 degC, medidos a 15 A"
+  confidence: datasheet
+  tol_rel: 1.1
+undervoltage_shutdown:
+  # Tipico 4,5 V, maximo 5,5 V.
+  value: 4.5
+  unit: V
+  source: {url: "https://www.st.com/resource/en/datasheet/vnh5019a-e.pdf", page: 12}
+  confidence: datasheet
+  tol_rel: 0.22
+undervoltage_hysteresis:
+  value: 0.5
+  unit: V
+  source: {url: "https://www.st.com/resource/en/datasheet/vnh5019a-e.pdf", page: 12}
+  confidence: datasheet
+mass:
+  value: 18
+  unit: g
+  source: {url: "https://www.pololu.com/product/2507/specs", note: "sem os conectores inclusos"}
+  confidence: datasheet
+offers:
+  - supplier: Pololu
+    price: 39.95
+    currency: USD
+    url: https://www.pololu.com/product/2507
+    checked_on: 2026-12-18

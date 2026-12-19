@@ -46,3 +46,8 @@ offers:
     price: 50.0
     currency: BRL
     checked_on: 2026-12-18
+rotor_inertia:
+  value: 0.001
+  unit: kg*m^2
+  source: {note: "valor ficticio para os testes"}
+  confidence: estimado

@@ -1,0 +1,77 @@
+# Pololu item 4753. Valores no eixo de saida, a 12 V.
+# A Pololu avisa (datasheet p. 1, nota 2) que os valores de travamento sao
+# extrapolacoes teoricas, nao medidas, e recomenda carga continua de ate 100 kg.mm.
+id: pololu.37d-12v-50-1-encoder
+category: dc_gearmotor
+manufacturer: Pololu
+model: "50:1 Metal Gearmotor 37Dx70L mm 12V with 64 CPR Encoder (Helical Pinion), item 4753"
+description: Motorredutor DC escovado 37D, 12 V, 50:1, com encoder de 64 CPR no eixo do motor.
+review_status: nao_revisado
+datasheet_url: https://www.pololu.com/file/0J1736/pololu-37d-metal-gearmotors-rev-1-2.pdf
+nominal_voltage:
+  value: 12
+  unit: V
+  source: {url: "https://www.pololu.com/file/0J1736/pololu-37d-metal-gearmotors-rev-1-2.pdf", page: 1}
+  confidence: datasheet
+no_load_speed:
+  value: 200
+  unit: rpm
+  source: {url: "https://www.pololu.com/file/0J1736/pololu-37d-metal-gearmotors-rev-1-2.pdf", page: 13}
+  confidence: datasheet
+no_load_current:
+  # A curva da p. 13 da 0,12 A para esta reducao; a tabela da p. 1 e a pagina do
+  # produto dao 0,2 A (celula compartilhada por todas as reducoes de 12 V).
+  # A tolerancia cobre os dois valores.
+  value: 0.12
+  unit: A
+  source:
+    url: "https://www.pololu.com/file/0J1736/pololu-37d-metal-gearmotors-rev-1-2.pdf"
+    page: 13
+    note: "curva da p. 13: 0,12 A; tabela da p. 1 e pagina do produto: 0,2 A"
+  confidence: datasheet
+  tol_rel: 0.67
+stall_torque:
+  # O datasheet nao fecha consigo mesmo: o texto da 210 kg.mm, mas a reta ajustada
+  # da mesma pagina (velocidade = 200 - 1,0 x torque) cruza zero em 200 kg.mm.
+  # A tolerancia cobre essa diferenca de 5%.
+  value: 210
+  unit: kgf*mm
+  source:
+    url: "https://www.pololu.com/file/0J1736/pololu-37d-metal-gearmotors-rev-1-2.pdf"
+    page: 13
+    note: "extrapolacao teorica (nota 2 da p. 1); a reta ajustada da p. 13 da 200 kg.mm"
+  confidence: datasheet
+  tol_rel: 0.05
+stall_current:
+  # 5,4 A na curva da p. 13; 5,5 A na tabela da p. 1 e na pagina do produto.
+  value: 5.4
+  unit: A
+  source:
+    url: "https://www.pololu.com/file/0J1736/pololu-37d-metal-gearmotors-rev-1-2.pdf"
+    page: 13
+    note: "curva da p. 13: 5,4 A; tabela da p. 1 e pagina do produto: 5,5 A; extrapolacao teorica"
+  confidence: datasheet
+  tol_rel: 0.05
+gear_ratio:
+  value: 50
+  unit: dimensionless
+  source:
+    url: "https://www.pololu.com/product/4753"
+    note: "relacao exata (25x30x25x40)/(10x10x15x10) = 50"
+  confidence: datasheet
+  tol_rel: 0
+mass:
+  # 205 g na pagina do produto; o datasheet (p. 2) da 190 a 210 g para as versoes com encoder.
+  value: 205
+  unit: g
+  source: {url: "https://www.pololu.com/product/4753/specs"}
+  confidence: datasheet
+  tol_rel: 0.08
+# Nao publicados pela Pololu: resistencia terminal, indutancia, inercia do rotor
+# e qualquer dado termico. Ficam ausentes ate serem medidos.
+offers:
+  - supplier: Pololu
+    price: 60.95
+    currency: USD
+    url: https://www.pololu.com/product/4753
+    checked_on: 2026-12-18
