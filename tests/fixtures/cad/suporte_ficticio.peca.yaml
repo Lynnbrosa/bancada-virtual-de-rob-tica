@@ -1,0 +1,27 @@
+# PECA FICTICIA, so para os testes da oficina. E o exemplo da secao 21 do
+# ARCHITECTURE.md (item 5), com o material ficticio dos testes. As cotas sao de
+# projeto e nao representam nenhuma peca real.
+name: suporte_ficticio
+material: teste.material-ficticio
+params: {espessura: 4 mm, largura: 45 mm}
+features:
+  - {id: base, op: esboco, plane: XY, entities: [{retangulo: {w: largura, h: 50 mm}}]}
+  - {id: corpo, op: extrudar, sketch: base, distance: espessura}
+  - {id: furos, op: furo, on: {face_de: corpo, direcao: +Z}, pattern: {circular: {n: 6, d: 31 mm}}, kind: passante, d: 3.2 mm}
+mounts:
+  - name: flange
+    type: circulo_de_furos
+    at:
+      xyz: [0, 0, 4]
+      unit: mm
+      axis: [0, 0, 1]
+      source: {note: "cota de projeto da peca ficticia de teste"}
+      confidence: estimado
+    count: 6
+    circle_diameter:
+      value: 31
+      unit: mm
+      source: {note: "cota de projeto da peca ficticia de teste"}
+      confidence: estimado
+    hole: passante
+    thread: M3

@@ -60,7 +60,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync --extra dev --extra cad
-      - run: uv run pytest tests/test_cad_install.py -v
+      - run: uv run pytest tests/test_cad_install.py tests/test_cad_build.py tests/test_cad_cache.py tests/test_cad_export.py tests/test_cad_expr.py tests/test_cad_schema.py tests/test_cad_script.py tests/test_cad_part_model.py -v -rs
         env:
           BANCADA_CAD_REQUIRED: "1"
 
