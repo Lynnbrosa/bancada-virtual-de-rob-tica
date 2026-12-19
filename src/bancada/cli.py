@@ -33,6 +33,41 @@ def cmd_parts_validate(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
+def cmd_parts_model(args: argparse.Namespace) -> int:
+    """Modelo 3D de uma peca: baixar (so com --fetch), medir contra o datasheet e
+    gerar o GLB. O arquivo baixado e o GLB ficam fora do repo, em models_dir()."""
+    from bancada.cad import part_model
+
+    report = load_library(_parts_dir(args.dir))
+    if args.part not in report.parts:
+        print(f"peça não encontrada: {args.part}", file=sys.stderr)
+        return 2
+    part = report.parts[args.part]
+    try:
+        if args.fetch:
+            step = part_model.fetch(part)
+            print(f"baixado e conferido: {step}")
+        elif args.step:
+            step = Path(args.step)
+        else:
+            step = part_model.local_path(part)
+        if not step.is_file():
+            print(
+                f"não há modelo em {step}. Rode com --fetch para baixar de "
+                f"{part.model_3d.source_url if part.model_3d else '(sem link)'} ou passe --step.",
+                file=sys.stderr,
+            )
+            return 2
+        measured = part_model.measure(step, part)
+        print(part_model.format_report(part, measured))
+        glb = Path(args.glb) if args.glb else part_model.local_path(part).with_suffix(".glb")
+        print(f"GLB: {part_model.write_glb(step, part, glb)}")
+    except part_model.PartModelError as exc:
+        print(f"erro: {exc}", file=sys.stderr)
+        return 2
+    return 0 if measured.ok else 1
+
+
 def cmd_parts_list(args: argparse.Namespace) -> int:
     root = _parts_dir(args.dir)
     report = load_library(root)
@@ -345,6 +380,18 @@ def build_parser() -> argparse.ArgumentParser:
     list_ = parts_sub.add_parser("list", help="lista as pecas validas")
     list_.add_argument("dir", nargs="?")
     list_.set_defaults(func=cmd_parts_list)
+
+    model = parts_sub.add_parser(
+        "model", help="modelo 3D de uma peca: baixar, medir contra o datasheet e gerar GLB"
+    )
+    model.add_argument("part", help="id da peca")
+    model.add_argument("--step", help="arquivo STEP local")
+    model.add_argument(
+        "--fetch", action="store_true", help="baixa o modelo do link registrado na peca"
+    )
+    model.add_argument("--glb", help="onde gravar o GLB (padrao: pasta local de modelos)")
+    model.add_argument("--dir", help="pasta da biblioteca")
+    model.set_defaults(func=cmd_parts_model)
 
     add_ingest_parsers(sub, parts_sub)
     add_copilot_parsers(sub)
