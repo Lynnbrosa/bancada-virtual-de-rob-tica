@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from bancada.cad.schema import PecaDoc
+from bancada.core.quantity import quantity_of
 from bancada.core.units import parse_dimensioned
 
 
@@ -24,6 +25,8 @@ Angle = Annotated[float, _dim("rad")]
 MassValue = Annotated[float, _dim("kg")]
 Vec3Length = tuple[Length, Length, Length]
 Vec3Angle = tuple[Angle, Angle, Angle]
+DragCoefficient = quantity_of("dimensionless")
+ReferenceArea = quantity_of("m^2")
 
 
 class Pose(BaseModel):
@@ -85,6 +88,12 @@ class Body(BaseModel):
     # quando nao ha material.
     material: str | None = None
     mass: MassValue | None = None
+    # Arrasto proprio do corpo em agua ou vento (physics/fluid.py). Numero fisico:
+    # Quantity, com fonte e confianca. Sem eles vale a constante da forma e a area
+    # projetada; corpo de malha ou solido da oficina nao tem constante e, em
+    # cenario com fluido, exige drag_coefficient.
+    drag_coefficient: DragCoefficient | None = None
+    reference_area: ReferenceArea | None = None
 
 
 class Joint(BaseModel):

@@ -25,7 +25,8 @@ from bancada.power.motor import derive_motor_constants
 from bancada.robot.schema import Body, Box, Cylinder, Mesh, Pose, Robot, Solid, Sphere
 from bancada.robot.solid import SolidBody, SolidError, build_solid_body, piece_doc
 from bancada.robot.wiring import WiringError, check_wiring, terminal_links
-from bancada.scenario.schema import Ramp, Scenario
+from bancada.scenario.schema import Scenario
+from bancada.scenario.worlds import WorldError, WorldXml, world_mjcf
 
 # Folga inicial entre o robo e o chao, para nao nascer penetrando. O robo cai
 # essa distancia no primeiro instante (1 mm: desprezivel frente a qualquer cota).
@@ -106,6 +107,8 @@ class Compiled:
     world_rotation: np.ndarray = field(repr=False)
     uphill: np.ndarray = field(repr=False)
     friction: float = 0.0
+    # O mundo como entrou no MJCF: avisos e a marca de modelo aproximado.
+    world: WorldXml | None = None
 
 
 def _other_end(
@@ -149,12 +152,31 @@ def build_mjcf(
     *,
     base_dir: Path | None = None,
     timestep: float = 0.001,
+    scenario_dir: Path | None = None,
 ) -> str:
     """So o MJCF (corpos, juntas, massas, mundo), sem resolver a parte eletrica."""
-    return _build(robot, library, scenario, base_dir, timestep)[0]
+    return _build(robot, library, scenario, base_dir, timestep, scenario_dir)[0]
 
 
-def _build(robot, library, scenario, base_dir, timestep):
+def _half_width(robot: Robot) -> float:
+    """Maior |y| que o robo ocupa (conservador). Serve para nascer apoiado na
+    parede curva de um cano (scenario/worlds.py, pipe_wall_height)."""
+    widest = 0.0
+    for body in robot.bodies:
+        g = body.geometry
+        if isinstance(g, Box):
+            reach = max(g.size) / 2
+        elif isinstance(g, Cylinder):
+            reach = max(g.radius, g.length / 2)
+        elif isinstance(g, Sphere):
+            reach = g.radius
+        else:
+            reach = 0.0
+        widest = max(widest, abs(body.pose.xyz[1]) + reach)
+    return widest
+
+
+def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None):
     bodies = {b.name: b for b in robot.bodies}
     if len(bodies) != len(robot.bodies):
         raise CompileError("nomes de corpos repetidos")
@@ -197,17 +219,21 @@ def _build(robot, library, scenario, base_dir, timestep):
         part_of(mount.name)
 
     # --- mundo ---
-    world = scenario.world
-    angle = world.angle if isinstance(world, Ramp) else 0.0
-    # Rampa: plano girado em torno de y de modo que +x suba. Ry(-angle) leva
-    # x para (cos, 0, sin). O plano do MuJoCo e infinito para colisao; length e
-    # width so definem o tamanho desenhado.
-    rw = rotation_from_rpy((0.0, -angle, 0.0))
-    uphill = rw @ np.array([1.0, 0.0, 0.0])
-    half = (world.length / 2, world.width / 2) if isinstance(world, Ramp) else (5.0, 5.0)
-    mu = world.friction.si
+    # Geoms do chao, rotacao, origem e atrito vem de scenario/worlds.py. O arquivo
+    # de uma varredura 3D e relativo a pasta do cenario (scenario_dir); sem ela,
+    # vale a pasta do robo.
+    try:
+        wx = world_mjcf(
+            scenario.world,
+            base_dir=scenario_dir or base_dir,
+            gravity=scenario.gravity,
+            robot_half_width=_half_width(robot),
+        )
+    except WorldError as exc:
+        raise CompileError(str(exc)) from exc
+    rw, uphill, mu = wx.rotation, wx.uphill, wx.friction
 
-    assets: list[str] = []
+    assets: list[str] = list(wx.assets)
     geom_common = f'condim="3" friction="{_fmt(mu)} 0.005 0.0001"'
 
     solids: dict[str, SolidBody] = {}
@@ -292,7 +318,8 @@ def _build(robot, library, scenario, base_dir, timestep):
     def body_xml(name: str, parent: str | None, indent: str) -> list[str]:
         body = bodies[name]
         if parent is None:
-            pos = rw @ (np.array(body.pose.xyz) + np.array([0.0, 0.0, SPAWN_CLEARANCE]))
+            local = np.array(body.pose.xyz) + np.array([0.0, 0.0, SPAWN_CLEARANCE])
+            pos = wx.origin + rw @ local
             rot = rw @ rotation_from_rpy(body.pose.rpy)
         else:
             pos, rot = _relative(bodies[parent].pose, body.pose)
@@ -361,9 +388,10 @@ def _build(robot, library, scenario, base_dir, timestep):
             *[f"    {a}" for a in assets],
             "  </asset>",
             "  <worldbody>",
-            f'    <geom name="ground" type="plane" size="{_fmt([half[0], half[1], 0.1])}" '
-            f'quat="{_fmt(_quat(rw))}" {geom_common}/>',
+            *[f"    {g}" for g in wx.geoms],
             *body_lines,
+            # Objetos soltos depois do robo: sim/run.py le qvel[0:3] como a raiz.
+            *[f"    {b}" for b in wx.bodies],
             "  </worldbody>",
             "  <actuator>",
             *actuators,
@@ -371,7 +399,7 @@ def _build(robot, library, scenario, base_dir, timestep):
             "</mujoco>",
         ]
     )
-    return xml, root, rw, uphill, mu, motor_mounts, mounts
+    return xml, root, rw, uphill, mu, motor_mounts, mounts, wx
 
 
 def compile_robot(
@@ -381,9 +409,10 @@ def compile_robot(
     *,
     base_dir: Path | None = None,
     timestep: float = 0.001,
+    scenario_dir: Path | None = None,
 ) -> Compiled:
-    xml, root, rw, uphill, mu, motor_mounts, mounts = _build(
-        robot, library, scenario, base_dir, timestep
+    xml, root, rw, uphill, mu, motor_mounts, mounts, wx = _build(
+        robot, library, scenario, base_dir, timestep, scenario_dir
     )
     model = mujoco.MjModel.from_xml_string(xml)
 
@@ -454,4 +483,5 @@ def compile_robot(
         world_rotation=rw,
         uphill=uphill,
         friction=mu,
+        world=wx,
     )

@@ -22,7 +22,7 @@ from bancada.parts.schema import PartBase, ReviewStatus
 from bancada.robot.bom import Bom
 from bancada.robot.compile import CompileError
 from bancada.robot.schema import Robot
-from bancada.scenario.schema import Scenario
+from bancada.scenario.schema import Plane, Ramp, Scenario
 from bancada.verdict import sampling
 from bancada.verdict.metrics import TESTS, TITLES, Design, Metric, evaluate
 from bancada.verdict.schema import Driver, Mission, Status, Suggestion, Verdict
@@ -150,6 +150,12 @@ def _suggestions(
     return found[:MAX_SUGGESTIONS]
 
 
+# Testes que so dependem da lista de materiais, nao do piso. Os demais usam os
+# modelos analiticos de piso plano ou rampa seca (verdict/metrics.py) e nao valem
+# em cano, agua, lama, terreno ou degraus.
+FLOOR_INDEPENDENT = {"custo", "peso"}
+
+
 def assess(
     robot: Robot,
     library: dict[str, PartBase],
@@ -209,6 +215,14 @@ def assess(
             "uses_unreviewed_parts": unreviewed,
             "notes": list(metric.notes),
         }
+        if not isinstance(scenario.world, (Plane, Ramp)) and test_id not in FLOOR_INDEPENDENT:
+            reason = (
+                f"O cenário é '{scenario.world.type}': o modelo deste teste supõe piso plano "
+                "ou rampa seca e não vê cano, água, lama, terreno nem degraus. Use a simulação "
+                "completa desse mundo para avaliar."
+            )
+            verdicts.append(Verdict(status=Status.NAO_AVALIADO, explanation=reason, **base))
+            continue
         if math.isnan(nominal[t]):
             reason = metric.reason or (
                 f"{metric.explanation} Sem requisito na missão para este teste.".strip()

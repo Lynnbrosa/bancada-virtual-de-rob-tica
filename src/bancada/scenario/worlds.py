@@ -343,6 +343,20 @@ def _pipe(world: Pipe, out: WorldXml, mu: float, robot_half_width: float) -> Non
     lift = pipe_wall_height(world.inner_diameter, robot_half_width)
     out.origin = rw @ np.array([0.0, 0.0, lift])
     xc = world.length / 2 - start
+    wall = _geom_common(mu)
+    if world.rolling_resistance is not None and world.rolling_resistance.si > 0:
+        # Lama no cano: mesmos ajustes de contato de _soft_ground (prioridade do
+        # terreno e resistencia ao rolamento), sem o contato macio.
+        wall = (
+            f'condim="6" friction="{_fmt(mu)} 0.005 {_fmt(world.rolling_resistance.si)}" '
+            'priority="1"'
+        )
+        out.approximate = True
+        out.notes.append(
+            "lama no cano: modelo aproximado, não validado contra ensaio (atrito imposto pela "
+            "parede e resistência ao rolamento por braço de alavanca, na parede toda); trate "
+            "tração e consumo como estimativa"
+        )
     # Largura da placa: o lado do poligono circunscrito ao raio externo, para as
     # placas vizinhas se sobreporem nos cantos e a parede nao ter fresta.
     half_w = (r + t) * math.tan(math.pi / n)
@@ -354,7 +368,7 @@ def _pipe(world: Pipe, out: WorldXml, mu: float, robot_half_width: float) -> Non
         rot = rw @ rotation_from_rpy((theta - math.pi / 2, 0.0, 0.0))
         out.geoms.append(
             f'<geom name="pipe_{i}" type="box" size="{_fmt([world.length / 2, half_w, t / 2])}" '
-            f'pos="{_fmt(rw @ center)}" quat="{_fmt(_quat(rot))}" {_geom_common(mu)}/>'
+            f'pos="{_fmt(rw @ center)}" quat="{_fmt(_quat(rot))}" {wall}/>'
         )
     if world.end_caps:
         outer = r + t

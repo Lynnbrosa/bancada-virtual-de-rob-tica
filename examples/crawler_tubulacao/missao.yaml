@@ -1,0 +1,8 @@
+# Missao de exemplo: inspecionar o cano andando no plano. Os valores sao
+# exigencias de projeto, nao numeros fisicos. Requisito ausente = o relatorio
+# mostra so a capacidade do robo, sem veredito.
+name: inspecionar cano alagado
+slope: 0 deg                   # cano horizontal
+min_speed: 0.1 m/s
+min_autonomy_time: 30 min
+max_mass: 3 kg

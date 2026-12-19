@@ -196,6 +196,12 @@ class Pipe(_NewWorld):
     # Rotulo do material da parede (PVC, concreto). So documenta de onde veio o
     # atrito; nao entra em conta nenhuma.
     material: str | None = None
+    # Lama ou lodo no fundo do cano: o mesmo modelo APROXIMADO de SoftGround, sem
+    # o afundamento. Com este campo o atrito `friction` passa a ser imposto pela
+    # parede (nao o maior entre parede e roda) e o rolamento sofre um torque
+    # resistente de ate rolling_resistance * forca normal. Vale para a parede
+    # toda, nao so para o fundo. Nao validado contra ensaio: o resultado sai marcado.
+    rolling_resistance: LengthQuantity | None = None
 
     @model_validator(mode="after")
     def _check(self):
