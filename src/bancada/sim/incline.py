@@ -153,3 +153,21 @@ def vehicle_case(compiled: Compiled) -> VehicleCase:
         battery_resistance=battery.internal_resistance,
         min_wheel_speed=MIN_WHEEL_SPEED,
     )
+
+
+def lateral_support(compiled: Compiled) -> float:
+    """Menor distancia lateral (m) entre o centro de massa e a linha de apoio das
+    rodas de um dos lados. Considera o apoio no plano medio de cada roda (ignora a
+    largura da banda)."""
+    model = compiled.model
+    data = mujoco.MjData(model)
+    mujoco.mj_kinematics(model, data)
+    mujoco.mj_comPos(model, data)
+    root = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, compiled.root_body)
+    to_robot = compiled.world_rotation.T
+    com_y = float((to_robot @ data.subtree_com[root])[1])
+    ys = []
+    for slot in compiled.motors:
+        body = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, slot.wheel_body)
+        ys.append(float((to_robot @ data.xpos[body])[1]))
+    return min(max(ys) - com_y, com_y - min(ys))

@@ -16,8 +16,20 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "anthropic>=1.0",
+    "pdfplumber>=0.11",
     "pytest>=8",
+    "reportlab>=4",
     "ruff>=0.6",
+    "ziglang>=0.15",
+]
+# Compilador C++ para o firmware em simulacao (software in the loop).
+firmware = ["ziglang>=0.15"]
+# Porta serial para o hardware in the loop.
+hil = ["pyserial>=3.5"]
+ingest = [
+    "anthropic>=1.0",
+    "pdfplumber>=0.11",
 ]
 
 [project.scripts]
@@ -33,6 +45,10 @@ packages = ["src/bancada"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = [
+    "hil: precisa de um ESP32 conectado (BANCADA_HIL_PORT)",
+    "esp32: compila para o ESP32-S3 (BANCADA_ESP32_BUILD=1)",
+]
 
 [tool.ruff]
 line-length = 100

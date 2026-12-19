@@ -1,0 +1,36 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.belt-ficticio
+category: belt
+manufacturer: Teste
+model: BELT-FICTICIO-1
+profile: ficticio
+pitch:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+width:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+length:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+max_tension:
+  value: 1
+  unit: N
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+reinforcement: ficticio

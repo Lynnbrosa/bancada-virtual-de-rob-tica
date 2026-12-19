@@ -1,4 +1,7 @@
-"""CLI: biblioteca de pecas e o teste de inclinacao maxima."""
+"""CLI: biblioteca de pecas, inclinacao maxima, vereditos de uma missao e firmware.
+
+Os comandos de revisao de pecas e de ingestao de datasheets ficam em ingest/cli.py.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +12,7 @@ import sys
 from pathlib import Path
 
 from bancada import __version__
+from bancada.ingest.cli import add_parsers as add_ingest_parsers
 from bancada.parts import ReviewStatus, load_library
 
 
@@ -108,6 +112,65 @@ def cmd_incline(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_verdict(args: argparse.Namespace) -> int:
+    from bancada.io import load_mission, load_robot, load_scenario
+    from bancada.report import render
+    from bancada.verdict import assess
+    from bancada.verdict.crosscheck import simulate_nominal
+    from bancada.verdict.schema import Status
+
+    report = load_library(_parts_dir(args.parts))
+    if not report.ok:
+        print("biblioteca com erro; rode 'bancada parts validate'", file=sys.stderr)
+        return 1
+    robot_path = Path(args.robot)
+    robot = load_robot(robot_path)
+    scenario = load_scenario(Path(args.scenario))
+    mission = load_mission(Path(args.mission))
+    base = robot_path.parent
+    result = assess(
+        robot, report.parts, scenario, mission, samples=args.samples, seed=args.seed, base_dir=base
+    )
+    labels = {
+        Status.PASSA: "passa",
+        Status.MARGEM_BAIXA: "margem baixa",
+        Status.NAO_PASSA: "NAO PASSA",
+        Status.NAO_VALIDADO: "nao validado",
+        Status.NAO_AVALIADO: "sem veredito",
+    }
+    print(f"robo: {robot.name}   missao: {mission.name}")
+    print(f"Monte Carlo: {result.samples} amostras, semente {result.seed}")
+    for v in result.verdicts:
+        line = f"  {v.test_id:34s} {labels[v.status]:13s}"
+        if v.margin is not None:
+            line += (
+                f" margem {v.margin:+8.0%}  faixa de 90% {v.margin_p05:+.0%} a {v.margin_p95:+.0%}"
+                f"  passa em {v.pass_fraction:.0%}"
+            )
+        print(line)
+
+    sim = None
+    if not args.no_sim:
+        print("conferindo o ponto nominal na simulacao...")
+        sim = simulate_nominal(robot, report.parts, scenario, mission, base_dir=base)
+        for row in sim.rows:
+            print(
+                f"  {row.label:22s} analitico {row.analytic:8.3f}  simulado {row.simulated:8.3f} "
+                f"{row.unit}  ({row.difference:+.1%})"
+            )
+    out = Path(args.out)
+    out.write_text(render(result, robot, report.parts, scenario, mission, sim), encoding="utf-8")
+    print(f"relatorio: {out}")
+    if args.json:
+        import json
+
+        data = [v.model_dump(mode="json") for v in result.verdicts]
+        Path(args.json).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"vereditos em JSON: {args.json}")
+    failed = any(v.status is Status.NAO_PASSA for v in result.verdicts)
+    return 3 if failed and args.strict else 0
+
+
 def cmd_scenario_set_friction(args: argparse.Namespace) -> int:
     from bancada.scenario.measure import record_friction
 
@@ -118,6 +181,137 @@ def cmd_scenario_set_friction(args: argparse.Namespace) -> int:
         return 2
     print(f"atrito gravado em {args.scenario}: {mean:.3f} (+-{tol:.1%}), confianca medido")
     return 0
+
+
+def cmd_firmware_build(args: argparse.Namespace) -> int:
+    from bancada.firmware.build import BuildError, build_sil
+
+    try:
+        path = build_sil(force=args.force)
+    except BuildError as exc:
+        print(f"erro: {exc}", file=sys.stderr)
+        return 2
+    print(f"firmware compilado para o PC: {path}")
+    return 0
+
+
+def cmd_firmware_step(args: argparse.Namespace) -> int:
+    import json
+
+    from bancada.firmware.build import BuildError
+    from bancada.firmware.experiment import duty_step
+    from bancada.firmware.hil import HilError, SerialTransport, dry_run
+    from bancada.firmware.loop import counts_per_rad
+    from bancada.firmware.sil import VirtualBoard
+    from bancada.io import load_control, load_robot
+
+    report = load_library(_parts_dir(args.parts))
+    robot = load_robot(Path(args.robot))
+    config = load_control(Path(args.control))
+    base_dir = Path(args.robot).parent
+    try:
+        sil = duty_step(robot, report.parts, config, args.duty, start=args.start, base_dir=base_dir)
+    except (BuildError, ValueError) as exc:
+        print(f"erro: {exc}", file=sys.stderr)
+        return 2
+
+    model = sil.model
+    print(f"degrau de {args.duty:g} no ciclo de trabalho, rodas livres, pedido em {args.start:g} s")
+    print(
+        f"  analitico: constante de tempo {model.time_constant * 1e3:.2f} ms, "
+        f"velocidade final {model.final_speed:.3f} rad/s, atraso {sil.delay * 1e3:.1f} ms"
+    )
+    print(
+        f"  software in the loop: {len(sil.log.time)} passos de controle, "
+        f"maior diferenca {sil.max_error:.2%} da velocidade final"
+    )
+    for note in sil.trace.notes:
+        print(f"  nota: {note}")
+    if not sil.linear:
+        print(
+            "  nota: o driver limitou corrente ou desligou por subtensao; o motor deixa de "
+            "ser de primeira ordem e a comparacao nao vale. Use um degrau menor"
+        )
+    record = {
+        "duty": args.duty,
+        "start_s": args.start,
+        "time_constant_s": model.time_constant,
+        "final_speed_rad_s": model.final_speed,
+        "delay_s": sil.delay,
+        "sil_max_error": sil.max_error,
+    }
+
+    if args.port:
+        virtual = dry_run()
+        if virtual:
+            from bancada.firmware.experiment import BENCH_TIMESTEP, bench_scenario
+            from bancada.robot.compile import compile_robot
+
+            compiled = compile_robot(
+                robot, report.parts, bench_scenario(), base_dir=base_dir, timestep=BENCH_TIMESTEP
+            )
+            payload = config.payload(len(compiled.motors), counts_per_rad(compiled))
+
+            def transport():
+                return VirtualBoard(payload)
+
+            print(
+                "  BANCADA_DRY_RUN ligado (padrao): nada foi enviado para "
+                f"{args.port}; o ensaio usou a placa virtual. Para a placa de verdade, "
+                "rode com BANCADA_DRY_RUN=false"
+            )
+        else:
+
+            def transport():
+                return SerialTransport(args.port, args.baud)
+
+        try:
+            hil = duty_step(
+                robot,
+                report.parts,
+                config,
+                args.duty,
+                start=args.start,
+                transport=transport,
+                base_dir=base_dir,
+            )
+        except HilError as exc:
+            print(f"erro: {exc}", file=sys.stderr)
+            return 2
+        stats = hil.hil
+        where = "placa virtual" if virtual else f"placa em {args.port}"
+        print(
+            f"  hardware in the loop ({where}): maior diferenca {hil.max_error:.2%} "
+            "da velocidade final"
+        )
+        record["hil"] = {
+            "virtual_board": virtual,
+            "max_error": hil.max_error,
+            "steps": stats.steps,
+            "round_trip_median_s": stats.round_trip_median,
+            "round_trip_p95_s": stats.round_trip_p95,
+            "round_trip_max_s": stats.round_trip_max,
+            "exec_median_us": stats.exec_median_us,
+            "measured_rate_hz": stats.measured_rate,
+            "configured_rate_hz": config.loop_rate,
+            "real_time": stats.real_time,
+        }
+        if not virtual:
+            verdict = "cabe" if stats.real_time else "NAO cabe"
+            print(
+                f"  taxa medida: {stats.measured_rate:.0f} passos/s (ida e volta mediana "
+                f"{stats.round_trip_median * 1e3:.2f} ms, 95% em "
+                f"{stats.round_trip_p95 * 1e3:.2f} ms); passo de controle na placa "
+                f"{stats.exec_median_us:.0f} us. O laco de {config.loop_rate:g} Hz {verdict} "
+                "em tempo real por esta ligacao"
+            )
+    if args.record:
+        Path(args.record).write_text(json.dumps(record, indent=2), encoding="utf-8")
+        print(f"  medicao gravada em {args.record}")
+    failed = sil.max_error > args.tolerance or (
+        "hil" in record and record["hil"]["max_error"] > args.tolerance
+    )
+    return 3 if failed else 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -136,6 +330,8 @@ def build_parser() -> argparse.ArgumentParser:
     list_.add_argument("dir", nargs="?")
     list_.set_defaults(func=cmd_parts_list)
 
+    add_ingest_parsers(sub, parts_sub)
+
     scenario = sub.add_parser("scenario", help="cenarios")
     scenario_sub = scenario.add_subparsers(dest="scenario_command", required=True)
     friction = scenario_sub.add_parser(
@@ -152,6 +348,47 @@ def build_parser() -> argparse.ArgumentParser:
     incline.add_argument("scenario", help="arquivo do cenario, com mundo do tipo rampa")
     incline.add_argument("--parts", help="pasta da biblioteca (default: ./parts)")
     incline.set_defaults(func=cmd_incline)
+
+    verdict = sub.add_parser("verdict", help="vereditos de uma missao, com relatorio HTML")
+    verdict.add_argument("robot", help="arquivo do robo (YAML ou JSON)")
+    verdict.add_argument("scenario", help="arquivo do cenario")
+    verdict.add_argument("mission", help="arquivo da missao (requisitos)")
+    verdict.add_argument("--parts", help="pasta da biblioteca (default: ./parts)")
+    verdict.add_argument("--samples", type=int, default=500, help="amostras do Monte Carlo")
+    verdict.add_argument("--seed", type=int, default=0, help="semente do sorteio")
+    verdict.add_argument("--out", default="relatorio.html", help="arquivo HTML de saida")
+    verdict.add_argument("--json", help="tambem grava os vereditos neste arquivo JSON")
+    verdict.add_argument(
+        "--no-sim", action="store_true", help="nao confere o ponto nominal na simulacao"
+    )
+    verdict.add_argument(
+        "--strict", action="store_true", help="sai com codigo 3 se algum teste nao passa"
+    )
+    verdict.set_defaults(func=cmd_verdict)
+
+    firmware = sub.add_parser("firmware", help="firmware: compilar e ensaiar")
+    firmware_sub = firmware.add_subparsers(dest="firmware_command", required=True)
+    build = firmware_sub.add_parser("build", help="compila o firmware para o PC")
+    build.add_argument("--force", action="store_true", help="recompila mesmo sem mudanca")
+    build.set_defaults(func=cmd_firmware_build)
+    step = firmware_sub.add_parser(
+        "step", help="degrau em bancada: firmware contra a primeira ordem com atraso"
+    )
+    step.add_argument("robot", help="arquivo do robo (YAML ou JSON)")
+    step.add_argument("control", help="arquivo de controle")
+    step.add_argument("--parts", help="pasta da biblioteca (default: ./parts)")
+    step.add_argument("--duty", type=float, default=0.5, help="ciclo de trabalho do degrau")
+    step.add_argument("--start", type=float, default=0.0, help="instante do pedido, em s")
+    step.add_argument("--port", help="porta serial da placa, para hardware in the loop")
+    step.add_argument("--baud", type=int, default=921600)
+    step.add_argument("--record", help="grava a medicao neste arquivo JSON")
+    step.add_argument(
+        "--tolerance",
+        type=float,
+        default=0.02,
+        help="diferenca maxima aceita, como fracao da velocidade final",
+    )
+    step.set_defaults(func=cmd_firmware_step)
     return parser
 
 

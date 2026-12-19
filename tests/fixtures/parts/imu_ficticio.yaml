@@ -1,0 +1,72 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.imu-ficticio
+category: imu
+manufacturer: Teste
+model: IMU-FICTICIO-1
+axes: 6
+accel_range:
+  value: 1
+  unit: m/s^2
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+accel_noise_density:
+  value: 1
+  unit: m/s^2/Hz^0.5
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+gyro_range:
+  value: 1
+  unit: rad/s
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+gyro_noise_density:
+  value: 1
+  unit: rad/s/Hz^0.5
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+gyro_bias_stability:
+  value: 1
+  unit: rad/s
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+output_rate_max:
+  value: 1
+  unit: Hz
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+supply_voltage_min:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+supply_voltage_max:
+  value: 2
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+supply_current:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+interfaces:
+- ficticio

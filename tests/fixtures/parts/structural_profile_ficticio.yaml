@@ -1,0 +1,36 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.structural-profile-ficticio
+category: structural_profile
+manufacturer: Teste
+model: STRUCTURAL_PROFILE-FICTICIO-1
+profile: ficticio
+material: ficticio
+area:
+  value: 1
+  unit: m^2
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+second_moment_x:
+  value: 1
+  unit: m^4
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+second_moment_y:
+  value: 1
+  unit: m^4
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+linear_density:
+  value: 1
+  unit: kg/m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet

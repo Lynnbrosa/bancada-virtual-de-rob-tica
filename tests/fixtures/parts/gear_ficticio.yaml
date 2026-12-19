@@ -1,0 +1,37 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.gear-ficticio
+category: gear
+manufacturer: Teste
+model: GEAR-FICTICIO-1
+type: spur
+module:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+teeth: 2
+face_width:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+pressure_angle:
+  value: 1
+  unit: rad
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+bore:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+material: ficticio

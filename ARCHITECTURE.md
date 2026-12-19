@@ -2,7 +2,7 @@
 
 Bancada virtual de robótica. Nome do pacote: `bancada`.
 
-Estado deste documento: Fase 0 aprovada em 2026-12-18, com as decisões D1 a D6 registradas na seção 12. Fase 1 construída e aguardando revisão (seção 15).
+Estado deste documento: Fase 0 aprovada em 2026-12-18, com as decisões D1 a D6 registradas na seção 12. Fase 1 aprovada (seção 15, PR 1 aberto para `main`). Fase 2 aprovada (seção 16, PR 2 aberto para `main`). Fase 3 aprovada (seção 17; o ensaio na placa real segue pendente). Fase 4 construída e aguardando revisão (seção 18).
 Pesquisa feita em 2026-12-18. Versões e licenças abaixo foram lidas nessa data nas páginas indicadas; o que não foi confirmado em fonte primária está marcado como "não verificado".
 
 ## 1. A regra que segura tudo
@@ -120,9 +120,9 @@ Não encontrei ferramenta aberta que cubra o caminho inteiro (texto, peças reai
 
 | Ferramenta | Reaproveitar | Limite |
 |---|---|---|
-| API do Claude com PDF | Extração com citação de página ([citations](https://platform.claude.com/docs/en/build-with-claude/citations)) | A citação não aponta para imagem: valor lido de gráfico não tem citação automática e nasce `estimado` |
-| Docling (MIT), PyMuPDF | Texto e tabelas como segunda leitura independente | Acerto de tabela na faixa de 60% em benchmark de fornecedor: revisão humana obrigatória |
-| LineFormer | Digitalizar curvas | Devolve pixels; calibração de eixo é à parte |
+| API do Claude com PDF | Extração com citação de página ([citations](https://platform.claude.com/docs/en/build-with-claude/citations)) | A citação não aponta para imagem: valor lido de gráfico não tem citação automática e nasce `estimado`. Na Fase 4 as citações da API foram trocadas por saída estruturada com conferência local (seção 18) |
+| Docling (MIT), PyMuPDF (AGPL: descartado pela D3; a Fase 4 usa pdfplumber, MIT) | Texto e tabelas como segunda leitura independente | Acerto de tabela na faixa de 60% em benchmark de fornecedor: revisão humana obrigatória |
+| LineFormer | Digitalizar curvas | Devolve pixels; calibração de eixo é à parte. Não usado na Fase 4: as curvas saem do traçado vetorial do PDF |
 | React, react-three-fiber, urdf-loaders | Editor 3D | |
 | Viser (Apache-2.0) | Visualizador das Fases 1 a 4, antes do editor existir | |
 | MuJoCo WASM oficial | Pré-visualização offline no navegador, mais tarde | Ainda "WIP" segundo o próprio README |
@@ -226,7 +226,7 @@ O modelo analítico do módulo 4 continua sendo o padrão dos vereditos; o ngspi
 Recomendação: **núcleo de controle em C++17 restrito (sem heap, sem exceções) atrás de uma HAL fina**, compilado de duas formas a partir do mesmo código-fonte:
 
 - como biblioteca nativa que o Python carrega e avança em passo travado (software in the loop), o padrão usado por ArduPilot e PX4;
-- com PlatformIO para ESP32-S3 (a plataforma oficial 9.0.0 já traz o core Arduino 4.0.0 sobre ESP-IDF 6.1.1).
+- com PlatformIO para ESP32-S3. (Esta linha dizia que a plataforma traria o core Arduino 4.0.0; estava errada, ver a correção na seção 17.)
 
 Alternativas e por que não: MicroPython é mais simples mas não representa o tempo real do firmware final e limita a frequência de loop; Rust `embedded-hal` é sólido mas aumenta a barreira para quem vai editar o controle; Zephyr `native_sim` exige Linux.
 
@@ -401,6 +401,197 @@ O pino de leitura de corrente do VNH5019 continua ligado como redundância gross
 
 ### Pendências que dependem de você
 
-- **Atrito:** ensaio de plano inclinado com 5 repetições. Para registrar: `uv run bancada scenario set-friction examples/robo_4_rodas/rampa.yaml 34.5 35.1 33.8 34.9 35.3` (um ângulo de escorregamento por repetição, em graus). O comando grava a média das tangentes, o desvio padrão como tolerância, a confiança `medido` e o método na fonte.
+- **Atrito:** ensaio de plano inclinado com 5 repetições. Para registrar: `uv run bancada scenario set-friction examples/robo_4_rodas/rampa.yaml 34.5 35.1 33.8 34.9 35.3` (um ângulo de escorregamento por repetição, em graus). O comando grava a média das tangentes, dois desvios padrão das repetições como tolerância (faixa de cerca de 95%), a confiança `medido` e o método na fonte.
 - **Roda:** aguardando a escolha da roda real; o exemplo usa cotas de projeto.
 - **Peças:** aprovar os três arquivos em `parts/` (hoje `nao_revisado`).
+
+## 16. Fase 2: vereditos e relatório
+
+Estado: construída, aguardando sua revisão. O critério da seção 13 passa em teste automatizado, com uma ressalva que está logo abaixo.
+
+### O que existe
+
+- `bancada verdict <robô> <cenário> <missão>` avalia o projeto contra uma missão e grava um relatório HTML de arquivo único (e, com `--json`, os vereditos para outros programas).
+- A **missão** (`verdict/schema.py`, exemplo em `examples/robo_4_rodas/missao.yaml`) traz as exigências de quem projeta: inclinação de trabalho, carga útil, inclinação mínima a vencer, velocidade, autonomia, orçamento e peso máximo. Não são números físicos e não carregam fonte. Requisito ausente = o teste mostra a capacidade, sem veredito.
+- Cada **veredito** traz: passa, margem baixa ou não passa; capacidade e exigência; margem; faixa de 90% do Monte Carlo; fração das amostras em que passa; pior confiança entre os parâmetros que movem a margem; os parâmetros que mais movem a margem, com o efeito de 1% e a parte da incerteza que cada um explica; a peça gargalo; e sugestões de troca recalculadas.
+
+### Ressalva: 13 dos 17 testes dão veredito
+
+O módulo 9 pede locomoção, estabilidade, manipulação, energia, térmico, elétrico, estrutural, custo e peso. Quatro testes saem como "sem veredito", cada um dizendo por quê, em vez de mostrar um número que não dá para validar:
+
+| Teste | Por que não há veredito | Quando entra |
+|---|---|---|
+| Manipulação | O robô de rodas não tem garra nem braço | Com o exemplo do braço |
+| Temperatura do enrolamento | A Pololu não publica dados térmicos do motor | Quando forem medidos (o modelo já existe e é testado) |
+| Brownout do microcontrolador | O robô ainda não descreve microcontrolador nem regulador | Fase 3 |
+| Tensão nas peças | Depende de elementos finitos | Fase 8 |
+
+Os outros 13: inclinação máxima, velocidade com carga, patinagem, tombamento, autonomia em tempo e em distância, motor em carga contínua, driver em corrente contínua, pico de corrente na bateria, pico de corrente no driver, subtensão do driver, custo e peso.
+
+### Como o número sai
+
+- **Monte Carlo sobre os modelos analíticos de regime** (`analytic/`), não sobre a simulação completa: uma avaliação do projeto leva 4 ms, uma simulação leva cerca de 1 s. Para isso valer, cada modelo analítico é conferido contra a simulação acoplada nos testes (`tests/test_vehicle_models.py`): velocidade, corrente e tensão em regime dentro de 1%, o eixo que patina e onde, o travamento contra o solucionador do barramento. E o relatório roda o ponto nominal na simulação e mostra os dois lado a lado.
+- **Sorteio** (`verdict/sampling.py`): cada `tol_rel` é lido como a faixa de 95% de uma lognormal com mediana no valor nominal. Lognormal porque há tolerâncias grandes (a resistência do driver vai do típico ao dobro) e uma normal sortearia valores negativos. Sem tolerância declarada vale o padrão por confiança da seção 11.
+- **`tol_rel: 0` significa exato** e tira o parâmetro do sorteio: condição de ensaio (tensão nominal do motor), limite de especificação (tensão mínima do driver), valor de rótulo. As peças reais foram marcadas assim.
+- **Simplificações declaradas:** as quatro unidades de um mesmo motor variam juntas (a tolerância é tratada como incerteza do modelo da peça, o lado conservador); os parâmetros são independentes entre si; massas e cotas da estrutura são de projeto e não são sorteadas; temperaturas e curvas tabeladas não são sorteadas.
+- **Status:** não passa se a margem nominal é negativa; margem baixa se a folga é menor que 20% ou se mais de 5% das amostras não passam. O limiar de 20% é convenção do projeto (`LOW_MARGIN` em `verdict/run.py`).
+- **O que move a margem:** elasticidade por diferença finita (1% a mais em cada parâmetro, um por vez). A peça gargalo é a dona do parâmetro de maior elasticidade, se ela passar de 0,2; quando o que manda é o atrito do cenário, não há peça gargalo e o relatório diz isso.
+- **Sugestão de troca:** para teste que não passa ou tem margem baixa, cada peça da biblioteca da mesma categoria é posta no lugar do gargalo e o projeto inteiro é recalculado. Só aparece o que melhora a margem, com a diferença de custo e a lista dos outros testes que passariam a não passar. O encaixe mecânico não é conferido.
+
+### O que os vereditos do robô exemplo dizem
+
+Com a missão de exemplo (rampa de 15°, 500 g de carga, valores a trocar pelos seus), os 13 testes passam. O que vale registrar:
+
+- **A menor folga é o custo** (+24% sobre um orçamento de exemplo de 400 USD), seguida do peso e da subtensão do driver no pior caso.
+- **Inclinação máxima e patinagem dependem só do atrito estimado.** O atrito explica toda a incerteza dos dois testes. É o mesmo recado da Fase 1, agora com número: a faixa de 90% da inclinação máxima vai de +47% a +104% de margem só por causa dele.
+- **O robô está superdimensionado em potência.** O motor trabalha a 7% do torque contínuo recomendado e o driver a 2% da corrente contínua. Há espaço para motor e driver menores e mais baratos, mas a biblioteca ainda não tem alternativas para a bancada sugerir.
+
+### Limites desta fase
+
+- Sem resistência ao rolamento e sem o consumo dos eletrônicos fixos. Em piso plano a única carga modelada é o atrito interno do motor, e a autonomia sai otimista; o relatório avisa.
+- A autonomia supõe subida contínua com comando máximo. Perfis de missão (trechos, paradas) não existem ainda.
+- A tensão em aberto da bateria cai em linha reta da carga completa ao corte, porque a peça não tem curva de descarga.
+- No tombamento, só a direção de frente para a subida foi conferida na simulação; de lado e de frente para a descida são a mesma estática, sem simulação.
+- A biblioteca tem uma peça por categoria, então nenhuma sugestão de troca aparece com peças reais. O mecanismo é testado com peças fictícias, inclusive com a simulação confirmando o ganho anunciado.
+- O cenário aceita o atrito medido pelo comando da seção 15; a convenção de `tol_rel` (faixa de 95%) passou a valer também ali: o comando grava dois desvios padrão das repetições.
+
+## 17. Fase 3: firmware, software in the loop e hardware in the loop
+
+Estado: construída, aguardando sua revisão. Duas das três partes do critério da seção 13 passam em teste automatizado. A terceira, o ensaio na placa de verdade, está pronta para rodar mas **não foi executada: não há ESP32 ligado nesta máquina**.
+
+### O que existe
+
+- **Firmware em C++17 restrito** (`firmware/core/`): sem heap, sem exceções, sem RTTI. `pid.cpp` (PID com proteção de windup), `control.cpp` (velocidade das rodas em malha fechada, tempo limite de comando, telemetria), `protocol.cpp` (quadros com CRC-8), `hal.h` (a interface única: tempo, encoder, ADC, PWM, comunicação).
+- **Três implementações da HAL**, com o mesmo `control.cpp` por cima:
+  - `firmware/sil/sil.cpp`: simulação. Compila para uma biblioteca que o Python carrega.
+  - `firmware/core/hil.h`: hardware in the loop. Os sensores chegam do PC pela serial.
+  - `firmware/esp32/src/main.cpp`: periféricos do ESP32-S3 (LEDC, interrupções de quadratura, ADC).
+- **Ponte com a simulação** (`src/bancada/firmware/`): `FirmwareController` é um controlador como qualquer outro para `sim.run`. A cada passo da física ele mostra o relógio e os sensores ao firmware e aplica o PWM que voltar.
+- **Arquivo de controle** (`examples/robo_4_rodas/controle.yaml`): ganhos, frequência do laço e os limites do hardware.
+- **Comandos:** `bancada firmware build` e `bancada firmware step <robô> <controle> [--port COM7]`.
+
+### Critério de pronto
+
+| Parte do critério | Como é testado | Resultado |
+|---|---|---|
+| O mesmo fonte do PID compila para PC e para ESP32-S3 | `tests/test_firmware.py` compila a biblioteca do PC em todo teste; o job `esp32` do CI compila os dois firmwares do ESP32-S3 com PlatformIO a partir dos mesmos `.cpp` | passa (local: Windows; CI: a conferir) |
+| Em SIL, o degrau de um motor bate com a primeira ordem com atraso | quatro casos com frequência de laço, latência, taxa de comando e resolução de PWM diferentes, contra `analytic/motor_step.py` | passa, maior diferença de 0,15% da velocidade final (limite do teste: 0,5%) |
+| Em HIL, mesma resposta e taxa de laço medida | teste marcado `hil`, que só roda com `BANCADA_HIL_PORT` | **não executado: falta a placa** |
+
+O que o lado do PC do HIL tem de validado sem a placa: o código que roda no ESP32 em modo HIL (`core/hil.h`) também é compilado para o PC como "placa virtual", e o ensaio feito através dela reproduz o SIL bit a bit. Isso prova o protocolo e o passo travado. Não prova nada sobre USB, temporização nem o ESP32 em si.
+
+### Como o atraso do degrau é calculado
+
+O degrau pedido num instante só chega ao motor depois de três esperas em série, todas do arquivo de controle: o próximo quadro de comando, o próximo passo do laço e a latência. O analítico usa essa soma como atraso (`firmware/loop.py`, `step_delay`), e o teste confirma que sem ela a diferença passa de 5%.
+
+### Limites reais simulados
+
+| Limite | Como entra | Teste |
+|---|---|---|
+| Frequência do laço | o próprio firmware decide quando rodar, pelo relógio que recebe | 250 passos em 1 s a 250 Hz; relógio de 32 bits dando a volta |
+| Resolução do encoder | o firmware recebe contagens inteiras, calculadas do ângulo da simulação | a velocidade medida é sempre múltiplo de uma contagem por passo |
+| Resolução do PWM | arredondamento na HAL, igual nas três implementações | saída em múltiplos do nível |
+| Latência | fila entre o passo de controle e o motor | o atraso do degrau |
+| ADC | tensão do barramento em contagens, com resolução e ruído | leitura dentro de meia contagem; desvio do ruído |
+| Perda de pacote | fração dos quadros de comando descartada | com 50% de perda o robô segue; sem comando, o firmware para no tempo limite |
+
+### Três coisas que a fase mostrou
+
+- **A resolução do encoder manda no laço.** Com 3200 contagens por volta e laço de 200 Hz, uma contagem por passo vale 0,39 rad/s (3,7 rpm). É o serrilhado que o PID enxerga; subir a frequência do laço piora, não melhora.
+- **Degrau forte demais não é de primeira ordem.** Com 0,8 de ciclo de trabalho o driver fictício entra em limite de corrente na partida e a resposta se afasta 1,4% do analítico. A simulação está certa; o ensaio agora avisa quando isso acontece em vez de reportar um erro falso.
+- **Um teste achou um defeito no firmware.** Lixo na serial com cara de cabeçalho fazia o leitor de quadros engolir o início do quadro seguinte. Corrigido para o caso em que o byte ruim é o próprio início de quadro; o caso geral (lixo que imita um cabeçalho inteiro) ainda custa um quadro, e o seguinte é lido normalmente.
+
+### Correção de um erro meu da Fase 0
+
+A seção 9 dizia que a plataforma do PlatformIO traria o core Arduino 4.0.0 sobre ESP-IDF 6.1.1. Não é o que acontece: `platform = espressif32` resolveu para a versão 6.13.0, com o core Arduino 2.0.17. O firmware compila nela e a versão está fixada em `platformio.ini`. O código do PWM tem as duas formas da API do LEDC (por canal até o core 2, por pino a partir do 3); só a do core 2 foi compilada.
+
+### O que a Fase 3 não cobre
+
+- **Ensaio na placa.** Para rodar: gravar o firmware com `pio run -e hil -t upload` dentro de `firmware/esp32/`, e então `BANCADA_DRY_RUN=false uv run bancada firmware step examples/robo_4_rodas/robo.yaml examples/robo_4_rodas/controle.yaml --port <porta> --record hil.json`. A taxa de laço por USB no Windows continua sem medida.
+- **HAL do hardware real.** `main.cpp` no modo `robo` compila, mas nunca rodou num ESP32. Os pinos em `firmware/esp32/include/board_config.h` são marcadores, não uma pinagem conferida.
+- **Constante de tempo do motor real.** A Pololu não publica a inércia do rotor. O ensaio do robô exemplo usa o valor de regularização (1e-3 kg·m²) e avisa: os 10,7 ms que ele mostra não são do motor de verdade. O ensaio na placa com o motor ligado é o caminho para medir.
+- **Brownout do microcontrolador.** Continua sem veredito. Depende de duas peças que não estão escolhidas: a placa do microcontrolador e o regulador que a alimenta a partir da bateria.
+- **Ganhos do exemplo.** Os do `controle.yaml` são ponto de partida, não ajuste feito no robô.
+- **ROS 2.** A ponte opcional não foi feita.
+- **Indutância do motor.** O modelo elétrico continua sem ela, então a primeira ordem é a resposta inteira. Num motor real existe um segundo polo, rápido, que só o ensaio na placa com o motor mostra.
+
+### Regra do DRY_RUN
+
+A porta serial da placa conta como sistema externo. Com `BANCADA_DRY_RUN` no padrão (ligado), `bancada firmware step --port` não abre a porta: roda o ensaio na placa virtual e diz isso. Gravar o firmware na placa é sempre um comando seu (`pio ... -t upload`); a bancada não grava nada.
+
+### Compilador
+
+O firmware do PC é compilado com o Zig (pacote `ziglang`, no extra `dev`), que traz um clang para Windows e Linux sem instalar nada no sistema. A primeira compilação leva cerca de 2 minutos no Windows; depois fica em cache por hash dos fontes. Outro compilador entra por `BANCADA_CXX`.
+
+## 18. Fase 4: biblioteca em escala e ingestão de datasheets
+
+Estado: construída, aguardando sua revisão. **O critério da seção 13 não fecha inteiro**: duas das três partes dependem de coisas que só você pode fazer ou autorizar.
+
+| Parte do critério | Situação |
+|---|---|
+| Toda peça gerada nasce `nao_revisado` | passa em teste; a única escrita de `aprovado` no código é o comando de aprovação, que exige o nome de quem revisou |
+| Todas as categorias têm schema | passa: 27 categorias, cada uma com classe, registro, gabarito e uma peça fictícia de teste |
+| Ao menos uma peça real aprovada por categoria | **não atendido**: 0 de 27. Só uma pessoa aprova. `bancada parts coverage --strict` é o teste que fecha isto |
+| Acerto de valor e página acima de um limiar medido e publicado | **não medido**. O medidor existe e é testado, mas não há credencial da API neste PC, e o gabarito são peças aprovadas, que ainda não existem. Nenhum limiar foi publicado porque nenhum foi medido |
+
+A chamada à API do Claude nunca rodou de verdade. Os testes cobrem o pedido (contra a assinatura do SDK instalado), o tratamento da resposta e os erros, com um cliente falso.
+
+### Categorias
+
+27 categorias em `src/bancada/parts/` (`schema.py`, `actuators.py`, `electronics.py`, `sensors.py`, `mechanics.py`), reunidas em `registry.py`: motor DC com redução, brushless, ESC, servo, motor de passo, atuador linear, bateria, driver, regulador, microcontrolador, computador embarcado, câmera, IMU, sensor de distância (ToF e LiDAR), encoder, sensor de corrente, sensor de força, roda, esteira, garra, rolamento, engrenagem, polia, correia, parafuso, perfil estrutural e material.
+
+A regra da fonte vale para todas, e há um teste por categoria: unidade de dimensão errada não valida e número sem fonte não valida. `bancada parts template <categoria>` gera o arquivo em branco, que de propósito não valida enquanto não for preenchido.
+
+Os schemas das categorias novas ainda não são consumidos pela simulação. Os campos foram escolhidos pelo que os módulos futuros vão precisar e podem mudar quando esses módulos forem construídos.
+
+### Ingestão: quem lê e quem confere
+
+```
+PDF -> pdf.py (texto, palavras e traçados por página)
+    -> extract.py (Claude: valor como impresso, unidade, página, citação)
+    -> verify.py (o número está na página citada? a citação está? a citação contém o número?)
+    -> draft.py (só o que conferiu entra; unidade conferida pelo pint)
+    -> rascunhos/<id>.yaml (nao_revisado) + <id>.ingest.json (o que entrou, o que ficou de fora e por quê)
+```
+
+O modelo extrai; o código confere. Um valor só entra na peça se o número estiver impresso na página citada, se a citação estiver nessa página e se a citação contiver o número. Citação parafraseada (80% ou mais das palavras na página) entra marcada como fraca; abaixo disso é rejeitada. O que é rejeitado fica fora do arquivo e aparece no relatório com o motivo. Se faltar campo obrigatório, o rascunho diz `INCOMPLETO` e não valida como peça.
+
+O modelo não converte unidade: devolve o número e a unidade como impressos, e o `pint` converte. Assim um erro de conversão não passa escondido.
+
+O que a conferência não pega: um número certo atribuído ao campo errado quando os dois estão na mesma página (a corrente em vazio no lugar da de travamento). Para isso existe a revisão humana e o medidor de acerto.
+
+Mudanças em relação à seção 4, que foi escrita antes de construir:
+
+- **Citações da API não são usadas.** São incompatíveis com saída estruturada no mesmo pedido. A saída estruturada com conferência local cobre o mesmo papel e é verificável sem confiar no modelo.
+- **pdfplumber (MIT) no lugar do PyMuPDF.** O PyMuPDF é AGPL, o que conflita com a decisão D3.
+- **LineFormer não é usado.** Curvas são lidas do desenho vetorial do PDF, sem modelo de visão.
+
+### Curvas desenhadas
+
+`curves.py` lê curvas de gráficos vetoriais: acha os eixos, calibra a escala pelos números do eixo (linear ou logarítmica, por mínimos quadrados), prende cada número à marca ou linha de grade mais próxima, amostra as Bézier e simplifica o traçado. Contra a função com que o gráfico de teste foi desenhado, o erro fica abaixo de 0,2% da faixa do eixo.
+
+Curva digitalizada entra sempre como `estimado`, nunca `datasheet`, com a incerteza da escala na nota. Se o gráfico tem mais de uma curva, ou se os eixos não têm a dimensão que o campo pede (descarga em mAh em vez de fração de carga), a curva fica pendente e a escolha é de uma pessoa, com `bancada ingest curve`.
+
+### Revisão e aprovação
+
+- `bancada parts review <peça> --pdf <datasheet>` mostra cada valor, o mesmo valor na unidade de referência do campo (para pegar erro de unidade), a citação, e confere se o número está na página citada.
+- `bancada parts approve <peça> --reviewer NOME [--pdf ...] [--to PASTA]` grava `aprovado`, quem revisou e quando. O schema recusa peça aprovada sem assinatura. Com `--pdf`, recusa se algum número não estiver na página.
+- `bancada parts coverage` conta peças e aprovadas por categoria.
+- `bancada ingest bench --pdfs PASTA` mede o acerto contra as peças aprovadas que têm `<id>.pdf` na pasta: achou, valor certo (em SI, tolerância de 0,5%), página certa.
+
+### Configuração
+
+| Variável | Padrão | O que faz |
+|---|---|---|
+| `ANTHROPIC_API_KEY` ou login `ant auth login` | sem padrão | credencial da API |
+| `BANCADA_INGEST_MODEL` | `claude-opus-5-5` | modelo da extração |
+| `BANCADA_INGEST_FALLBACK` | `default` | se o modelo recusar, a API refaz em outro modelo e o relatório registra qual respondeu; `off` desliga |
+
+### Limites
+
+- **PDF escaneado não é aceito.** Sem camada de texto não há como conferir, e a ingestão recusa em vez de aceitar sem conferência. OCR não foi implementado.
+- **Gráfico em imagem (raster) não é lido.** Só traçado vetorial. Eixo à direita ou em cima, e números de eixo convertidos em contorno, também não.
+- **O PDF inteiro vai para a API da Anthropic.** É uma leitura, não uma escrita, e por isso não passa pelo `BANCADA_DRY_RUN`; acontece só quando você roda `bancada ingest datasheet` sem `--recorded`. Não use com documento confidencial.
+- **Limite de 32 MB e 600 páginas por PDF.** Acima disso a ingestão recusa; não corta.
+- **As três peças reais da Fase 1 não foram conferidas contra os PDFs** com `parts review --pdf`: os datasheets não foram baixados. Várias grandezas delas ainda estão sem página citada, o que a revisão aponta.
+- **"Milhares de peças"** é meta, não estado: a biblioteca real tem 3 peças, nenhuma aprovada.

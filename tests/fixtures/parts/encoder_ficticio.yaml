@@ -1,0 +1,44 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.encoder-ficticio
+category: encoder
+manufacturer: Teste
+model: ENCODER-FICTICIO-1
+technology: optical
+output: quadrature
+counts_per_rev:
+  value: 1
+  unit: dimensionless
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+max_speed:
+  value: 1
+  unit: rad/s
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+supply_voltage_min:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+supply_voltage_max:
+  value: 2
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+supply_current:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+interface: ficticio

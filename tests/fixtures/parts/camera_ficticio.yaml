@@ -1,0 +1,52 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.camera-ficticio
+category: camera
+manufacturer: Teste
+model: CAMERA-FICTICIO-1
+resolution_horizontal: 2
+resolution_vertical: 2
+frame_rate:
+  value: 1
+  unit: Hz
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+fov_horizontal:
+  value: 1
+  unit: rad
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+fov_vertical:
+  value: 1
+  unit: rad
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+focal_length:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+shutter: rolling
+supply_voltage:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+supply_current:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+interface: ficticio

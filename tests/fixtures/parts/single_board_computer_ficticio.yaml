@@ -1,0 +1,59 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.single-board-computer-ficticio
+category: single_board_computer
+manufacturer: Teste
+model: SINGLE_BOARD_COMPUTER-FICTICIO-1
+supply_voltage:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+supply_voltage_min:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+supply_voltage_max:
+  value: 2
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+idle_power:
+  value: 1
+  unit: W
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+max_power:
+  value: 1
+  unit: W
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+processor: ficticio
+accelerator: ficticio
+ram:
+  value: 1
+  unit: bit
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+logic_voltage:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+interfaces:
+- ficticio

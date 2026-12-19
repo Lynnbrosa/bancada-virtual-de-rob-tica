@@ -1,0 +1,42 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.force-sensor-ficticio
+category: force_sensor
+manufacturer: Teste
+model: FORCE_SENSOR-FICTICIO-1
+technology: strain_gauge
+capacity:
+  value: 1
+  unit: N
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+rated_output:
+  value: 1
+  unit: dimensionless
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+combined_error:
+  value: 1
+  unit: dimensionless
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+safe_overload:
+  value: 1
+  unit: N
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+excitation_voltage_max:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet

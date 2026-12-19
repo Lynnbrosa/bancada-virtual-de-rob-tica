@@ -1,0 +1,69 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.linear-actuator-ficticio
+category: linear_actuator
+manufacturer: Teste
+model: LINEAR_ACTUATOR-FICTICIO-1
+nominal_voltage:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+stroke:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+max_force:
+  value: 1
+  unit: N
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+static_force:
+  value: 1
+  unit: N
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+no_load_speed:
+  value: 1
+  unit: m/s
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+full_load_speed:
+  value: 1
+  unit: m/s
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+no_load_current:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+full_load_current:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+duty_cycle:
+  value: 0.25
+  unit: dimensionless
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet

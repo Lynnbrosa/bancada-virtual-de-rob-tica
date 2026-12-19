@@ -1,0 +1,49 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.gripper-ficticio
+category: gripper
+manufacturer: Teste
+model: GRIPPER-FICTICIO-1
+fingers: 2
+stroke:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+grip_force:
+  value: 1
+  unit: N
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+payload:
+  value: 1
+  unit: kg
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+closing_time:
+  value: 1
+  unit: s
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+supply_voltage:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+max_current:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
