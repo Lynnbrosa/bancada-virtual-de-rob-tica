@@ -7,9 +7,9 @@
       firmware/                binarios do ESP32-S3, somas sha256, LEIA-ME
       pecas_3d/                pecas para impressao (so com `export_parts`)
 
-As pecas para impressao sao de outro modulo (cad). Para nao depender dele, quem
-chama passa a funcao exportadora em `export_parts`; sem ela a pasta nao e criada
-e o indice diz que ficou de fora.
+As pecas para impressao entram pela funcao passada em `export_parts`; a da casa e
+bancada.export.parts.export_pieces (STEP, STL conferido e 3MF de cada peca da
+oficina). Sem funcao a pasta nao e criada e o indice diz que ficou de fora.
 
 Nada aqui escreve fora de `out_dir`, e nada e gravado em placa.
 """
@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from bancada.export import shopping
 from bancada.export.firmware import FirmwarePackage, package_firmware
@@ -26,8 +27,9 @@ from bancada.export.manual import build_manual, write_manual
 from bancada.parts.schema import PartBase
 from bancada.robot.schema import Robot
 
-# (robo, biblioteca, pasta de destino) -> arquivos gravados.
-PartsExporter = Callable[[Robot, dict[str, PartBase], Path], list[Path]]
+# (robo, biblioteca, pasta de destino) -> arquivos gravados: uma lista de caminhos,
+# ou um objeto com `files` e `warnings` (bancada.export.parts.PartsExport).
+PartsExporter = Callable[[Robot, dict[str, PartBase], Path], Any]
 
 
 @dataclass
@@ -97,8 +99,10 @@ def deliver(
         folder = out_dir / "pecas_3d"
         folder.mkdir(exist_ok=True)
         try:
-            delivery.parts = [Path(p) for p in export_parts(robot, library, folder)]
-        except Exception as error:  # o exportador e de outro modulo
+            result = export_parts(robot, library, folder)
+            delivery.parts = [Path(p) for p in getattr(result, "files", result)]
+            delivery.warnings += list(getattr(result, "warnings", []))
+        except Exception as error:  # o exportador pode ser de outro modulo
             delivery.parts = []
             delivery.warnings.append(
                 f"Peças para impressão fora da entrega: o exportador falhou ({error})."

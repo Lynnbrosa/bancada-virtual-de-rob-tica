@@ -284,3 +284,12 @@ def test_side_by_side_frames_are_plain_and_aligned():
     delayed = list(side_by_side(recorded.samples(), recorded, counts_per_rad, delay=0.1))
     assert delayed[0]["sim"] is None and delayed[0]["erro"] == {}
     assert delayed[10]["sim"]["bus_voltage"] == pytest.approx(recorded.bus_voltage[5])
+
+
+def test_reading_in_blocks_loses_no_sample():
+    stream = b"".join(tm.encode_twin_telemetry(_full_sample(0.01 * k, k), 4) for k in range(25))
+    reader = FrameReader(FakeLink(stream, chunk=400))
+    first, second, third = reader.read(10), reader.read(10), reader.read(5)
+    assert [s.encoder[0] for s in first + second + third] == [10 * k for k in range(25)]
+    with pytest.raises(TelemetryError, match="0 de 1"):
+        reader.read(1, idle_timeout=0.02)

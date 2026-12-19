@@ -4,9 +4,10 @@ Ligacao na CLI principal (src/bancada/cli.py), igual ao copiloto:
     from bancada.export.cli import add_parsers as add_export_parsers
     add_export_parsers(sub)
 
-Para incluir as pecas para impressao, o coordenador passa a funcao exportadora do
-modulo cad: add_export_parsers(sub, export_parts=<funcao>). A funcao recebe
-(robo, biblioteca, pasta) e devolve os arquivos gravados.
+`--with-parts` inclui as pecas da oficina para impressao (STEP, STL, 3MF), por
+bancada.export.parts.export_pieces. Outro exportador pode ser passado em
+add_parsers(sub, export_parts=<funcao>): recebe (robo, biblioteca, pasta) e
+devolve os arquivos gravados.
 """
 
 from __future__ import annotations
@@ -14,10 +15,12 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from functools import partial
 from pathlib import Path
 
 from bancada.export.bundle import PartsExporter, deliver
 from bancada.export.firmware import ENVIRONMENTS
+from bancada.export.parts import export_pieces
 
 
 def cmd_deliver(args: argparse.Namespace) -> int:
@@ -36,6 +39,7 @@ def cmd_deliver(args: argparse.Namespace) -> int:
         missing = sorted({m.part for m in robot.mounts} - set(report.parts))
         if missing:
             raise ValueError("peças fora da biblioteca: " + ", ".join(missing))
+        exporter = args.export_parts or partial(export_pieces, base_dir=Path(args.robot).parent)
         delivery = deliver(
             robot,
             report.parts,
@@ -43,7 +47,7 @@ def cmd_deliver(args: argparse.Namespace) -> int:
             base_dir=Path(args.robot).parent,
             render=not args.no_render,
             firmware_environment=args.firmware_env,
-            export_parts=args.export_parts if args.with_parts else None,
+            export_parts=exporter if args.with_parts else None,
         )
     except (ValidationError, ManualError, ValueError, OSError) as error:
         print(f"erro: {error}", file=sys.stderr)
@@ -63,8 +67,9 @@ def add_parsers(sub, export_parts: PartsExporter | None = None) -> None:
     parser.add_argument("--no-render", action="store_true", help="manual sem imagens")
     parser.add_argument("--firmware-env", choices=list(ENVIRONMENTS), default="robo")
     parser.add_argument("--parts")
-    if export_parts is not None:
-        parser.add_argument(
-            "--with-parts", action="store_true", help="inclui as peças para impressão 3D"
-        )
-    parser.set_defaults(func=cmd_deliver, export_parts=export_parts, with_parts=False)
+    parser.add_argument(
+        "--with-parts",
+        action="store_true",
+        help="inclui as peças da oficina para impressão 3D (STEP, STL, 3MF; pede o extra cad)",
+    )
+    parser.set_defaults(func=cmd_deliver, export_parts=export_parts)

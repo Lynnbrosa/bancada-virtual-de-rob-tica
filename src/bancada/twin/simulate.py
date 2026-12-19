@@ -98,10 +98,14 @@ def simulate_telemetry(
     base_dir: Path | None = None,
     timestep: float = 0.001,
     fixed_current: float = 0.0,
+    scenario_dir: Path | None = None,
 ) -> TwinRun:
     """Simula o ensaio e amostra a telemetria em `sample_times` (s). O ensaio comeca
-    em sample_times[0], com o robo parado."""
-    compiled = compile_robot(robot, library, scenario, base_dir=base_dir, timestep=timestep)
+    em sample_times[0], com o robo parado. `scenario_dir` e a pasta do arquivo do
+    cenario (arquivos que ele referencia sao relativos a ela)."""
+    compiled = compile_robot(
+        robot, library, scenario, base_dir=base_dir, timestep=timestep, scenario_dir=scenario_dir
+    )
     return simulate_compiled(compiled, sample_times, duty, fixed_current=fixed_current)
 
 

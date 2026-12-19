@@ -153,3 +153,35 @@ def test_calibrate_writes_proposals_beside_a_copy_and_leaves_the_library_alone(
     assert "rampa.proposta.yaml" in written
     proposal = (out_dir / "rampa.proposta.yaml").read_text(encoding="utf-8")
     assert "confidence: medido" in proposal and "cal-" in proposal
+
+
+def test_main_cli_has_the_twin_and_deliver_commands(recorded, capsys, monkeypatch):
+    """Pela entrada de verdade (`bancada ...`), nao pelo parser montado no teste."""
+    from bancada.cli import build_parser, main
+
+    monkeypatch.delenv("BANCADA_DRY_RUN", raising=False)
+    monkeypatch.chdir(ROOT)
+    path, _ = recorded
+    code = main(
+        [
+            "twin",
+            "compare",
+            "examples/robo_4_rodas/robo.yaml",
+            "examples/robo_4_rodas/rampa.yaml",
+            str(path),
+        ]
+    )
+    assert code == 0
+    assert "contra a simulação, 81 pontos" in capsys.readouterr().out
+    code = main(
+        [
+            "twin",
+            "calibrate",
+            "examples/robo_4_rodas/robo.yaml",
+            "examples/robo_4_rodas/rampa.yaml",
+            "nao_existe.csv",
+        ]
+    )
+    assert code == 2 and "erro:" in capsys.readouterr().err
+    help_text = build_parser().format_help()
+    assert "twin" in help_text and "deliver" in help_text

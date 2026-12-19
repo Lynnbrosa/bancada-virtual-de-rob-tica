@@ -79,6 +79,10 @@ def describe_geometry(geometry) -> str:
         return f"esfera de raio {_mm(geometry.radius)}"
     if isinstance(geometry, Mesh):
         return f"malha {geometry.file}"
+    piece = getattr(geometry, "piece", None)
+    if piece:
+        # Corpo feito de uma peca da oficina (shape: solido).
+        return f"peça da oficina `{piece}` (arquivos de impressão em `pecas_3d/`, se pedidos)"
     return str(geometry)
 
 

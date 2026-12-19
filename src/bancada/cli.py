@@ -14,8 +14,10 @@ from pathlib import Path
 from bancada import __version__
 from bancada.circuit.cli import add_parsers as add_circuit_parsers
 from bancada.copilot.cli import add_parsers as add_copilot_parsers
+from bancada.export.cli import add_parsers as add_export_parsers
 from bancada.ingest.cli import add_parsers as add_ingest_parsers
 from bancada.parts import ReviewStatus, load_library
+from bancada.twin.cli import add_parsers as add_twin_parsers
 
 
 def _parts_dir(arg: str | None) -> Path:
@@ -92,7 +94,9 @@ def cmd_incline(args: argparse.Namespace) -> int:
     robot = load_robot(robot_path)
     scenario = load_scenario(Path(args.scenario))
     base = robot_path.parent
-    compiled = compile_robot(robot, report.parts, scenario, base_dir=base)
+    compiled = compile_robot(
+        robot, report.parts, scenario, base_dir=base, scenario_dir=Path(args.scenario).parent
+    )
     case = vehicle_case(compiled)
     analytic = max_incline(case)
     deg = math.degrees
@@ -397,6 +401,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_ingest_parsers(sub, parts_sub)
     add_copilot_parsers(sub)
     add_circuit_parsers(sub)
+    add_twin_parsers(sub)
+    add_export_parsers(sub)
 
     serve = sub.add_parser("serve", help="interface web local (so em 127.0.0.1)")
     serve.add_argument("--port", type=int, default=8000)

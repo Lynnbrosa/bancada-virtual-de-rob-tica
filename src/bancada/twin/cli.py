@@ -60,6 +60,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
             telemetry.time,
             replay_duty(telemetry, motors),
             base_dir=Path(args.robot).parent,
+            scenario_dir=Path(args.scenario).parent,
         )
     except (TelemetryError, TwinError, ValueError, OSError) as error:
         print(f"erro: {error}", file=sys.stderr)
@@ -105,7 +106,14 @@ def cmd_calibrate(args: argparse.Namespace) -> int:
         robot = load_robot(Path(args.robot))
         scenario = load_scenario(Path(args.scenario))
         telemetry = _open(args)
-        result = calibrate(robot, library, scenario, telemetry, base_dir=Path(args.robot).parent)
+        result = calibrate(
+            robot,
+            library,
+            scenario,
+            telemetry,
+            base_dir=Path(args.robot).parent,
+            scenario_dir=Path(args.scenario).parent,
+        )
     except (TelemetryError, TwinError, CalibrationError, ValueError, OSError) as error:
         print(f"erro: {error}", file=sys.stderr)
         return 2

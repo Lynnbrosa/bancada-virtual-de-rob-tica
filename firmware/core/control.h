@@ -54,9 +54,12 @@ class Firmware {
   float speed(int motor) const { return speed_[motor]; }
   float duty(int motor) const { return duty_[motor]; }
   uint32_t crc_errors() const { return parser_.crc_errors; }
+  bool twin_telemetry() const { return twin_telemetry_; }
 
  private:
   void send_telemetry(Hal& hal, uint32_t now, uint16_t adc0);
+  // Quadro kMsgTwinTelemetry. Devolve false se nao cabe (motores demais).
+  bool send_twin_telemetry(Hal& hal, uint32_t now, uint16_t adc0);
 
   Config config_;
   Mode mode_ = kModeIdle;
@@ -66,6 +69,9 @@ class Firmware {
   int32_t prev_counts_[kMaxMotors] = {};
   Pid pid_[kMaxMotors];
   FrameParser parser_;
+  // Escolhido por kMsgTelemetrySelect; nao e desfeito por kMsgConfig (o divisor que
+  // veio junto e: kMsgConfig troca a configuracao inteira).
+  bool twin_telemetry_ = false;
   bool started_ = false;
   uint32_t last_tick_ = 0;
   uint32_t last_command_ = 0;

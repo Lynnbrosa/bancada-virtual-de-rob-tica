@@ -307,14 +307,33 @@ class Calibration:
 class _Problem:
     """Guarda o que nao muda entre simulacoes e conta as simulacoes."""
 
-    def __init__(self, robot, library, scenario, telemetry, parameters, duty, base_dir, timestep):
+    def __init__(
+        self,
+        robot,
+        library,
+        scenario,
+        telemetry,
+        parameters,
+        duty,
+        base_dir,
+        timestep,
+        scenario_dir=None,
+    ):
+        self.scenario_dir = scenario_dir
         self.robot, self.library, self.scenario = robot, library, scenario
         self.telemetry, self.parameters = telemetry, parameters
         self.base_dir, self.timestep = base_dir, timestep
         self.simulations = 0
         self.window = 1
         self.sim_seconds = 0.0
-        compiled = compile_robot(robot, library, scenario, base_dir=base_dir, timestep=timestep)
+        compiled = compile_robot(
+            robot,
+            library,
+            scenario,
+            base_dir=base_dir,
+            timestep=timestep,
+            scenario_dir=scenario_dir,
+        )
         self.duty: DutyProfile = duty or replay_duty(telemetry, len(compiled.motors))
         try:
             self.counts_per_rad = counts_per_rad(compiled)
@@ -332,7 +351,12 @@ class _Problem:
             self.library, self.scenario, self.parameters, np.exp(x)
         )
         compiled = compile_robot(
-            self.robot, library, scenario, base_dir=self.base_dir, timestep=self.timestep
+            self.robot,
+            library,
+            scenario,
+            base_dir=self.base_dir,
+            timestep=self.timestep,
+            scenario_dir=self.scenario_dir,
         )
         run = simulate_compiled(compiled, self.telemetry.time, self.duty)
         self.simulations += 1
@@ -431,6 +455,7 @@ def calibrate(
     base_dir: Path | None = None,
     timestep: float = 0.001,
     today: date | None = None,
+    scenario_dir: Path | None = None,
 ) -> Calibration:
     """Ajusta `parameters` (padrao: `default_parameters`) para a simulacao do
     ensaio reproduzir `telemetry`.
@@ -449,7 +474,9 @@ def calibrate(
         raise CalibrationError("nenhum parâmetro a ajustar (nenhum é 'estimado')")
     if len({p.key for p in parameters}) != len(parameters):
         raise CalibrationError("parâmetro repetido na lista")
-    problem = _Problem(robot, library, scenario, telemetry, parameters, duty, base_dir, timestep)
+    problem = _Problem(
+        robot, library, scenario, telemetry, parameters, duty, base_dir, timestep, scenario_dir
+    )
     x0 = np.log([p.initial for p in parameters])
     low = np.log([p.lower for p in parameters])
     high = np.log([p.upper for p in parameters])

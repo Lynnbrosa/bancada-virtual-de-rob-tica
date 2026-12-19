@@ -20,9 +20,13 @@ O que o protocolo da Fase 3 carrega e o que falta:
     velocidade das rodas medida pelo firmware e a tensao do barramento em
     contagens do ADC. NAO traz corrente, contagens de encoder nem IMU. O leitor
     preenche o que existe e deixa o resto ausente.
-  - o quadro completo (0x83, definido aqui) traz todos os campos. O firmware em
-    firmware/core ainda NAO emite esse quadro: o lado do PC esta escrito e testado
-    com uma fonte em memoria, e so.
+  - o quadro completo (0x83, definido aqui e em firmware/core/protocol.h) tem
+    lugar para todos os campos. O firmware em firmware/core o emite quando o PC
+    pede (MSG_TELEMETRY_SELECT), com o que a HAL dele tem: contagens de encoder,
+    ciclo de trabalho e a contagem bruta do ADC do barramento
+    (FIELD_BUS_ADC_RAW). Corrente e IMU nao tem sensor na HAL: saem sem o bit e
+    o leitor os deixa ausentes. Testado com o firmware compilado para o PC
+    (tests/test_twin_firmware.py); em placa, nao.
 
 Regra do DRY_RUN (a mesma da Fase 3): porta serial e socket contam como sistema
 externo. Com BANCADA_DRY_RUN no padrao (ligado) nada e aberto; `open_telemetry`
@@ -71,6 +75,12 @@ FIELD_ENCODER = 0x04
 FIELD_ACCEL = 0x08
 FIELD_GYRO = 0x10
 FIELD_DUTY = 0x20
+# O campo da tensao leva a contagem bruta do ADC 0, nao volts: e o que o firmware
+# (firmware/core/control.cpp) emite, porque ele nao conhece o divisor de tensao.
+# O FrameReader converte com o `bus_adc` do arquivo de controle.
+FIELD_BUS_ADC_RAW = 0x40
+# PC -> firmware: escolhe o quadro de telemetria. Carga: uint8, 0 = 0x81, 1 = 0x83.
+MSG_TELEMETRY_SELECT = 0x04
 MAX_TWIN_MOTORS = (protocol.MAX_PAYLOAD - 38) // 8
 
 
@@ -365,8 +375,9 @@ def read_telemetry(path: Path) -> Telemetry:
 
 
 def encode_twin_telemetry(sample: Sample, motors: int) -> bytes:
-    """Quadro 0x83 de uma amostra. E o que o firmware do robo tem que emitir; aqui
-    serve aos testes e a quem escrever esse lado do firmware."""
+    """Quadro 0x83 de uma amostra, com todos os campos que ela tiver. O firmware em
+    firmware/core emite o mesmo quadro com os campos que a HAL dele mede; esta
+    funcao serve aos testes e a fontes que mecam mais (corrente, IMU)."""
     if not 0 < motors <= MAX_TWIN_MOTORS:
         raise TelemetryError(f"o quadro leva de 1 a {MAX_TWIN_MOTORS} motores")
     fields = 0
@@ -401,9 +412,31 @@ def encode_twin_telemetry(sample: Sample, motors: int) -> bytes:
     return protocol.encode_frame(MSG_TWIN_TELEMETRY, payload)
 
 
+def encode_telemetry_select(twin: bool, every: int | None = None) -> bytes:
+    """Quadro que pede ao firmware a telemetria completa (0x83) ou a da Fase 3 (0x81).
+    `every`: um quadro a cada N passos de controle (0 desliga); None nao mexe no que
+    a configuracao do firmware ja diz."""
+    payload = bytes([1 if twin else 0])
+    if every is not None:
+        if not 0 <= every <= 0xFFFF:
+            raise TelemetryError("o divisor da telemetria vai de 0 a 65535")
+        payload += struct.pack("<H", every)
+    return protocol.encode_frame(MSG_TELEMETRY_SELECT, payload)
+
+
+def twin_bus_adc_raw(payload: bytes) -> int | None:
+    """Contagem bruta do ADC do barramento num quadro 0x83, ou None se o quadro
+    traz volts (ou nada) nesse campo."""
+    n, fields = struct.unpack_from("<BB", payload, 4)
+    if not fields & FIELD_BUS_ADC_RAW:
+        return None
+    return round(struct.unpack_from("<f", payload, 6 + 8 * n)[0])
+
+
 def decode_twin_telemetry(payload: bytes) -> tuple[int, Sample]:
     """Devolve (tempo em microssegundos, ainda com a volta de 32 bits; amostra com
-    time = 0). Quem desfaz a volta do relogio e o FrameReader."""
+    time = 0). Quem desfaz a volta do relogio e o FrameReader. Com FIELD_BUS_ADC_RAW
+    a tensao fica ausente aqui: ver twin_bus_adc_raw."""
     try:
         time_us, n, fields = struct.unpack_from("<IBB", payload)
         values = struct.unpack_from(f"<{n}i{n}f8f", payload, 6)
@@ -433,7 +466,8 @@ class FrameReader:
     (0x81), que traz so tempo, ciclo de trabalho, velocidade e ADC do barramento.
 
     `bus_adc` e a descricao do ADC no arquivo de controle; sem ela a contagem do
-    quadro 0x81 nao vira volts e a tensao fica ausente.
+    ADC (quadro 0x81, ou 0x83 com FIELD_BUS_ADC_RAW) nao vira volts e a tensao fica
+    ausente.
     """
 
     def __init__(self, transport: Transport, bus_adc: BusAdc | None = None) -> None:
@@ -443,6 +477,7 @@ class FrameReader:
         self._last_us: int | None = None
         self._wraps = 0
         self.ignored = 0  # quadros de outros tipos
+        self._pending: list[Sample] = []  # lidas por read() alem do pedido
 
     @property
     def crc_errors(self) -> int:
@@ -457,6 +492,17 @@ class FrameReader:
         self._last_us = time_us
         return (time_us + self._wraps * 2**32) * 1e-6
 
+    def request_twin_telemetry(self, every: int | None = 1) -> bool:
+        """Pede ao firmware o quadro completo (0x83), um a cada `every` passos de
+        controle (o firmware da placa sobe sem emitir telemetria; None deixa o
+        divisor como esta). Devolve False numa ligacao so de leitura (UDP, TCP): ai
+        o robo tem que ja estar emitindo o quadro certo."""
+        try:
+            self.transport.write(encode_telemetry_select(True, every))
+        except TelemetryError:
+            return False
+        return True
+
     def poll(self, size: int = 4096) -> list[Sample]:
         """Le o que chegou (sem esperar) e devolve as amostras completas."""
         samples = []
@@ -464,6 +510,9 @@ class FrameReader:
             if frame.type == MSG_TWIN_TELEMETRY:
                 time_us, sample = decode_twin_telemetry(frame.payload)
                 values = {name: getattr(sample, name) for name in COLUMNS}
+                raw = twin_bus_adc_raw(frame.payload)
+                if raw is not None and self.bus_adc is not None:
+                    values["bus_voltage"] = adc_to_voltage(raw, self.bus_adc)
                 samples.append(Sample(time=self._seconds(time_us), **values))
             elif frame.type == protocol.MSG_TELEMETRY:
                 old = protocol.decode_telemetry(frame.payload)
@@ -482,16 +531,21 @@ class FrameReader:
 
     def read(self, count: int, idle_timeout: float = 5.0) -> list[Sample]:
         """Junta `count` amostras. Desiste se ficar `idle_timeout` segundos sem chegar
-        nenhuma, para nao ficar preso numa ligacao muda."""
-        samples: list[Sample] = []
+        nenhuma, para nao ficar preso numa ligacao muda. O que chegar alem de
+        `count` fica guardado para a proxima chamada: nenhuma amostra e perdida."""
+        samples, self._pending = self._pending, []
         last = time.monotonic()
-        while time.monotonic() - last <= idle_timeout:
+        while True:
+            if len(samples) >= count:
+                self._pending = samples[count:]
+                return samples[:count]
+            if time.monotonic() - last > idle_timeout:
+                break
             new = self.poll()
             if new:
                 last = time.monotonic()
             samples.extend(new)
-            if len(samples) >= count:
-                return samples[:count]
+        self._pending = samples
         raise TelemetryError(
             f"so chegaram {len(samples)} de {count} amostras; confira a ligacao e se o "
             "firmware esta emitindo telemetria"
@@ -600,7 +654,9 @@ def open_telemetry(
     if address is not None and not dry_run():
         transport = open_transport(address)
         try:
-            rows = FrameReader(transport, bus_adc).read(samples)
+            reader = FrameReader(transport, bus_adc)
+            reader.request_twin_telemetry()
+            rows = reader.read(samples)
         finally:
             transport.close()
         return Opened(from_samples(rows, ORIGIN_ROBOT, [f"lido ao vivo de {address}"]), True)
