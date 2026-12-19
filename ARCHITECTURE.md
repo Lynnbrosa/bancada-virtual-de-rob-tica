@@ -904,3 +904,31 @@ Os dois arquivos da Pololu foram baixados para uma pasta temporária fora do rep
 | `pololu-dual-vnh5019-motor-driver-shield.step` | `6be194f3...2f9e2` | um sólido; 65,02 x 51,31 x 7,67 mm | 65,0 x 51,3 x 9,7 mm |
 
 Leitura: os 41,23 mm do motor incluem o que sai do cilindro na traseira (encoder e terminais), e os 92,10 mm incluem eixo e ressalto da caixa; a separação entre corpo, ressalto e eixo ainda não foi medida no sólido e é o que o comando do item 2 vai fazer. A altura do shield no modelo é menor que a do datasheet; a causa provável são os conectores, não conferida. Com os 205 g do datasheet, a densidade média implícita do motor é 3,4 g/cm³, o que mostra que o sólido é maciço e não serve para inércia: a massa da peça continua vindo do datasheet.
+
+### Passos 2 e 3: o que foi construído (2026-12-19)
+
+O que saiu diferente do desenho acima vale mais que o desenho; os nomes abaixo são os do código.
+
+**Peça (`parts/geometry.py`).** O bloco do modelo 3D chama-se `model_3d`, não `model`: `model` já é o nome do modelo do fabricante. Os campos novos da peça são `frame` (texto que descreve o referencial da peça; obrigatório quando há corpo ou ponto de fixação), `model_3d`, `envelope`, `mounts` e `pins`.
+
+- `Placement` é um referencial dentro da peça: `xyz`, `axis` (o eixo Z) e `ref` (de onde sai o eixo X), com fonte e confiança. Não há quatérnio nem roll, pitch, yaw no arquivo da peça: eixo e referência são o que se lê num desenho.
+- `envelope` é o corpo de reserva: caixas e cilindros (o cilindro aceita `flat`, o chanfro do eixo D). É o que a interface desenha e o que vai no repo quando o modelo do fabricante não pode ir.
+- `MountPoint` tem quatro tipos: `eixo_d`, `furo_d`, `circulo_de_furos` e `face`. Não há campo de gênero: o par é dado pelo tipo (eixo com furo) e por `hole` (`roscado` com `passante`). Convenção: Z sai da peça; duas peças encaixadas têm os Z opostos e os X alinhados.
+- `Pin` tem `role` (alimentação, terra, motor, pwm, encoder, i2c, sinal), `direction` (entrada, saída, bidirecional, passivo), faixa de tensão e `terminal`, que agrupa os pinos no terminal que a compilação já conhecia (`power`, `m1`, `vin`, `out`).
+- As cotas do motor marcadas `medido` foram medidas no STEP do fabricante, não na peça física. As cores dos fios do encoder e as faixas de tensão dos pinos vêm da página do produto de memória e estão marcadas como não reconferidas. As três peças seguem `nao_revisado`.
+
+**Fios (`robot/schema.py`, `robot/wiring.py`).** O documento do robô está na versão 2: cada fio tem `id` e as pontas são `montagem.pino`. Documento da versão 1 é lido sem erro: a leitura só dá os ids (`w1`, `w2`...); `expand_terminal_wires` troca cada fio de terminal pelos fios dos seus pinos (alimentação com alimentação, terra com terra, o resto na ordem). Fio de terminal continua válido, e é o que resta para peça sem bloco `pins`.
+
+- Teste de migração pedido na 6B-D4: `tests/fixtures/robot/robo_4_rodas_v1.yaml` migrado é igual, campo a campo, ao `examples/robo_4_rodas/robo.yaml` da versão 2, e os dois compilam no mesmo modelo (mesmos motores, canais, massas, inércias e geometrias).
+- Checagens, uma função e um teste por regra: `polaridade` (alimentação ligada em terra), `saida_em_saida` (duas saídas na mesma rede), `tensao` (a fonte passa do máximo de quem recebe, ou cai abaixo do mínimo de uma entrada de alimentação), `pino_obrigatorio` (pino `required` sem fio) e `ligacao` (ponta que não existe).
+- **A compilação recusa robô com erro de ligação.** Antes, um motor com um só dos dois pinos ligados compilava.
+- Motor acima da tensão nominal é aviso, não erro: a LiPo 3S cheia dá 12,6 V num motor de 12 V (+5%), e isso aparece nos quatro motores do exemplo.
+- Limite: peça sem `pins` não é checada, e o resultado lista quais ficaram de fora. Corrente por pino ainda não é checada aqui (a checagem de corrente fica com o módulo de eletrônica da Fase 8).
+
+**Encaixe (`robot/fit.py`).** `compatible(a, b)` diz se dois pontos encaixam e por que não; `solve` devolve a pose da peça que se move. Derivação: com W o referencial do ponto fixo no mundo e M o do ponto que se move na sua peça, a pose é W · S · M⁻¹, com S = Rz(θ) · diag(1, −1, −1).
+
+- Critério de pronto do item 3: em 200 poses aleatórias o erro ficou abaixo de 10⁻¹² m e 10⁻⁶ rad, contra o limite de 0,01 mm e 0,01 grau; continua dentro do limite depois de passar por roll, pitch, yaw, que é como o documento do robô guarda a pose.
+- Duas constantes de projeto da bancada, documentadas no código: folga máxima de 0,2 mm entre eixo e furo e diferença máxima de 0,2 mm entre dois círculos de furos.
+- Não há checagem de interferência no encaixe em si; ela é feita por interseção de sólidos no item 6.
+
+**Servidor.** `/api/parts` devolve a geometria de cada peça em SI; `/api/wiring` checa as ligações sem compilar; `/api/wiring/expand` troca fios de terminal por fios de pino; `/api/fit` resolve um encaixe ou devolve o motivo.
