@@ -41,6 +41,26 @@ from bancada.robot.compile import Compiled
 Controller = Callable[[float, np.ndarray], np.ndarray]
 
 
+@dataclass(frozen=True)
+class StepState:
+    """O estado eletrico de um passo, entregue ao observador junto com o MjData."""
+
+    step: int
+    time: float
+    bus_voltage: float
+    battery_current: float
+    motor_current: np.ndarray
+    motor_speed: np.ndarray
+    winding_temperature: np.ndarray  # nan onde o motor nao tem dados termicos
+    uphill_velocity: float
+
+
+# Chamado depois de cada passo. Serve para transmitir a simulacao ao vivo (servidor
+# web) sem guardar a pose de todos os corpos no Trace. Para interromper a
+# simulacao, o observador levanta uma excecao.
+Observer = Callable[[StepState, mujoco.MjData], None]
+
+
 @dataclass
 class Trace:
     """Series temporais de uma simulacao. Tudo em SI."""
@@ -68,6 +88,7 @@ def run(
     duration: float,
     *,
     fixed_current: float = 0.0,
+    observer: Observer | None = None,
 ) -> Trace:
     model = compiled.model
     data = mujoco.MjData(model)
@@ -178,6 +199,20 @@ def run(
         out["position"][k] = data.xpos[root_id]
         out["uphill_velocity"][k] = float(data.qvel[0:3] @ compiled.uphill)
         out["up_alignment"][k] = float(data.xmat[root_id].reshape(3, 3)[:, 2] @ normal)
+        if observer is not None:
+            observer(
+                StepState(
+                    step=k,
+                    time=t,
+                    bus_voltage=float(sol.bus_voltage),
+                    battery_current=float(sol.battery_current),
+                    motor_current=np.asarray(sol.motor_current, dtype=float),
+                    motor_speed=omega,
+                    winding_temperature=out["winding_temperature"][k],
+                    uphill_velocity=float(out["uphill_velocity"][k]),
+                ),
+                data,
+            )
 
     return Trace(
         time=np.arange(steps) * dt,

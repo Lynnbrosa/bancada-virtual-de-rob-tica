@@ -1,0 +1,16 @@
+# Cotas de partida para `bancada design optimize` (campos do WheeledSpec).
+# Sao as cotas do exemplo robo_4_rodas, com o chassi na altura dos eixos.
+name: otimizado
+wheels: 4
+chassis_length: 250 mm
+chassis_width: 160 mm
+chassis_height: 40 mm
+chassis_mass: 600 g
+wheel_radius: 45 mm
+wheel_width: 10 mm
+wheel_mass: 30 g
+wheelbase: 180 mm
+track: 220 mm
+motor: pololu.37d-12v-50-1-encoder
+driver: pololu.dual-vnh5019-shield
+battery: generico.lipo-3s-2200mah-30c
