@@ -30,6 +30,10 @@ _NOT_EXTRACTED = frozenset(
         "datasheet_url",
         "offers",
         "model_3d",
+        "frame",
+        "envelope",
+        "mounts",
+        "pins",
     }
 )
 

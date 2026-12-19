@@ -893,3 +893,14 @@ Neste PC (Windows 11, Python 3.12, build123d 0.14.0, cadquery-ocp-novtk 8.0.1.1.
 
 - **Caminho longo no Windows.** Com o ambiente virtual numa pasta de caminho longo (179 caracteres até `site-packages`), importar o kernel falha com "The filename or extension is too long": as DLLs do OpenCascade ficam com nomes de até 252 caracteres. Com o ambiente num caminho curto funciona. A oficina vai detectar esse erro e dizer o que fazer (`UV_PROJECT_ENVIRONMENT` apontando para um caminho curto).
 - **A decomposição convexa sobra volume.** No L de teste, com o limiar padrão, as cascas somam cerca de 10% a mais que o sólido. Isso só afeta a colisão; massa e inércia vêm sempre do sólido exato. O limiar entra como constante documentada no item 8.
+
+### Resultado da 6B-D7 (2026-12-19)
+
+Os dois arquivos da Pololu foram baixados para uma pasta temporária fora do repo e lidos. **Nenhum traz licença**: o ZIP do 37D tem só nove arquivos STEP, e os cabeçalhos dos STEP (SolidWorks 2016) não têm texto de licença nem de copyright. Vale o combinado: no repo fica só o link e o corpo de reserva.
+
+| Arquivo | sha256 | Medido | Datasheet |
+|---|---|---|---|
+| `37d-gearmotor-50-70-encoder.step` (dentro do ZIP `a4baf9f6...9c455`) | do ZIP | um sólido; caixa envolvente 36,88 x 41,23 x 92,10 mm; volume 60 610 mm³ | diâmetro 37 mm (diferença de 0,3%); 70 mm de corpo mais 16 mm de eixo |
+| `pololu-dual-vnh5019-motor-driver-shield.step` | `6be194f3...2f9e2` | um sólido; 65,02 x 51,31 x 7,67 mm | 65,0 x 51,3 x 9,7 mm |
+
+Leitura: os 41,23 mm do motor incluem o que sai do cilindro na traseira (encoder e terminais), e os 92,10 mm incluem eixo e ressalto da caixa; a separação entre corpo, ressalto e eixo ainda não foi medida no sólido e é o que o comando do item 2 vai fazer. A altura do shield no modelo é menor que a do datasheet; a causa provável são os conectores, não conferida. Com os 205 g do datasheet, a densidade média implícita do motor é 3,4 g/cm³, o que mostra que o sólido é maciço e não serve para inércia: a massa da peça continua vindo do datasheet.

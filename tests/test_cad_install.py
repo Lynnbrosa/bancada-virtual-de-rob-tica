@@ -16,8 +16,10 @@ if os.environ.get("BANCADA_CAD_REQUIRED") == "1":
     import build123d as bd
     import coacd
 else:
-    bd = pytest.importorskip("build123d")
-    coacd = pytest.importorskip("coacd")
+    # exc_type=ImportError: no Windows, com o ambiente num caminho longo, o kernel esta
+    # instalado mas a DLL nao carrega ("filename or extension is too long").
+    bd = pytest.importorskip("build123d", exc_type=ImportError)
+    coacd = pytest.importorskip("coacd", exc_type=ImportError)
 
 # Cotas do caso de teste, em mm (o kernel trabalha em mm).
 A, B, C = 10.0, 20.0, 30.0
