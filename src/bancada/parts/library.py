@@ -8,7 +8,8 @@ from pathlib import Path
 import yaml
 from pydantic import TypeAdapter, ValidationError
 
-from bancada.parts.schema import Part, PartBase
+from bancada.parts.registry import Part
+from bancada.parts.schema import PartBase
 
 _ADAPTER: TypeAdapter[Part] = TypeAdapter(Part)
 

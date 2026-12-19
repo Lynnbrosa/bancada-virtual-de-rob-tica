@@ -1,0 +1,38 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.fastener-ficticio
+category: fastener
+manufacturer: Teste
+model: FASTENER-FICTICIO-1
+type: screw
+standard: ficticio
+thread: ficticio
+nominal_diameter:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+thread_pitch:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+length:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+property_class: ficticio
+proof_load:
+  value: 1
+  unit: N
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet

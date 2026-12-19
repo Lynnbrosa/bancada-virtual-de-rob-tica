@@ -1,0 +1,35 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.wheel-ficticio
+category: wheel
+manufacturer: Teste
+model: WHEEL-FICTICIO-1
+diameter:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+width:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+bore:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+tire_material: ficticio
+max_load:
+  value: 1
+  unit: N
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet

@@ -1,8 +1,9 @@
 """Schemas das pecas. Um arquivo YAML por peca, validado aqui.
 
-Fase 0 traz so as tres categorias que a Fase 1 usa (motor DC com reducao,
-bateria, driver). As demais entram na Fase 4, cada uma com seu schema e
-registradas em PART_MODELS. Exemplos do formato em tests/fixtures/parts/.
+Aqui ficam a base comum (PartBase, Curve, Offer) e as tres categorias que a
+simulacao ja usa (motor DC com reducao, bateria, driver). As demais categorias
+ficam em actuators.py, electronics.py, sensors.py e mechanics.py, e todas sao
+registradas em registry.py. Exemplos do formato em tests/fixtures/parts/.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from datetime import date
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from bancada.core.quantity import Confidence, Source, quantity_of
 from bancada.core.units import check_dimension
@@ -29,6 +30,28 @@ ThermalResistance = quantity_of("K/W")
 HeatCapacity = quantity_of("J/K")
 Inertia = quantity_of("kg*m^2")
 Dimensionless = quantity_of("dimensionless")
+Length = quantity_of("m")
+Area = quantity_of("m^2")
+SecondMoment = quantity_of("m^4")
+Angle = quantity_of("rad")
+Time = quantity_of("s")
+Frequency = quantity_of("Hz")
+Speed = quantity_of("m/s")
+Acceleration = quantity_of("m/s^2")
+Force = quantity_of("N")
+Pressure = quantity_of("Pa")
+Power = quantity_of("W")
+Density = quantity_of("kg/m^3")
+LinearDensity = quantity_of("kg/m")
+Inductance = quantity_of("H")
+Information = quantity_of("bit")
+# Constante de velocidade de motor brushless (Kv): velocidade em vazio por volt.
+SpeedConstant = quantity_of("rad/s/V")
+Sensitivity = quantity_of("V/A")
+ThermalConductivity = quantity_of("W/m/K")
+# Densidade espectral de ruido de acelerometro e de giroscopio.
+AccelNoiseDensity = quantity_of("m/s^2/Hz^0.5")
+GyroNoiseDensity = quantity_of("rad/s/Hz^0.5")
 
 
 class ReviewStatus(StrEnum):
@@ -74,6 +97,26 @@ class Curve(BaseModel):
         return self
 
 
+class CurveDimensions(tuple):
+    """Marca, na anotacao do campo, as dimensoes exigidas dos eixos x e y."""
+
+
+def curve_of(x_dimension: str, y_dimension: str) -> type[Curve]:
+    """Tipo anotado: Curve cujos eixos tem as dimensoes dadas.
+
+    Uso: discharge_curve: curve_of("dimensionless", "V") | None = None
+    """
+
+    def _check(curve: Curve) -> Curve:
+        check_dimension(curve.x_unit, x_dimension)
+        check_dimension(curve.y_unit, y_dimension)
+        return curve
+
+    return Annotated[  # type: ignore[return-value]
+        Curve, AfterValidator(_check), CurveDimensions((x_dimension, y_dimension))
+    ]
+
+
 class PartBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -83,11 +126,23 @@ class PartBase(BaseModel):
     model: str
     description: str | None = None
     review_status: ReviewStatus = ReviewStatus.NAO_REVISADO
+    # Quem conferiu a peca contra o datasheet e quando. Obrigatorios para aprovar:
+    # a aprovacao e de uma pessoa, e fica registrado de quem.
+    reviewed_by: str | None = None
+    reviewed_on: date | None = None
     datasheet_url: str | None = None
     mass: Mass | None = None
     offers: list[Offer] = []
     # Caminho relativo ao arquivo da peca (STEP, STL ou OBJ).
     model_3d: str | None = None
+
+    @model_validator(mode="after")
+    def _approval_is_signed(self) -> PartBase:
+        if self.review_status is ReviewStatus.APROVADO and not (
+            self.reviewed_by and self.reviewed_on
+        ):
+            raise ValueError("review_status=aprovado exige reviewed_by e reviewed_on")
+        return self
 
 
 class DCGearMotor(PartBase):
@@ -103,24 +158,35 @@ class DCGearMotor(PartBase):
     no_load_current: Current
     stall_torque: Torque
     stall_current: Current
-    gear_ratio: Dimensionless
+    gear_ratio: Dimensionless = Field(description="redução da caixa (50:1 é 50)")
     # Encoder em quadratura no eixo do motor (antes da reducao): contagens por volta
     # contando as quatro bordas. No eixo de saida sao encoder * reducao contagens.
-    encoder_counts_per_rev: Dimensionless | None = None
+    encoder_counts_per_rev: Dimensionless | None = Field(
+        default=None,
+        description="contagens por volta do eixo do motor, antes da redução, nas quatro bordas",
+    )
     terminal_resistance: Resistance | None = None
     # Inercia do rotor e da reducao refletida no eixo de saida (J_rotor * reducao^2).
     # Costuma ser dezenas de vezes maior que a inercia da propria roda. Nao muda
     # resultados de regime. Ausente, a simulacao usa um valor padrao de
     # regularizacao (robot/compile.py) e marca os transitorios como nao validos.
-    rotor_inertia: Inertia | None = None
+    rotor_inertia: Inertia | None = Field(
+        default=None, description="inércia do rotor e da redução, refletida no eixo de saída"
+    )
     # Torque maximo em carga continua, quando o fabricante informa. E o limite
     # termico pratico do motor na falta de dados termicos.
-    max_continuous_torque: Torque | None = None
+    max_continuous_torque: Torque | None = Field(
+        default=None, description="torque máximo em carga contínua recomendado pelo fabricante"
+    )
     # Modelo termico de um no (enrolamento para o ambiente). Sem os dois valores,
     # o termico do motor nao e simulado e o relatorio diz isso.
     thermal_resistance_winding_ambient: ThermalResistance | None = None
     thermal_capacitance: HeatCapacity | None = None
     max_winding_temperature: Temperature | None = None
+
+
+# x: fracao de carga consumida (0 a 1); y: tensao em circuito aberto.
+DischargeCurve = curve_of("dimensionless", "V")
 
 
 class Battery(PartBase):
@@ -130,36 +196,38 @@ class Battery(PartBase):
     chemistry: str
     nominal_voltage: Voltage
     capacity: Charge
-    internal_resistance: Resistance
-    max_discharge_current: Current
-    cutoff_voltage: Voltage
+    internal_resistance: Resistance = Field(description="resistência interna do pack inteiro")
+    max_discharge_current: Current = Field(
+        description="corrente contínua máxima de descarga (taxa C vezes a capacidade)"
+    )
+    cutoff_voltage: Voltage = Field(description="tensão mínima do pack em descarga")
     # Tensao em aberto com carga completa. Sem curva de descarga, a tensao em
     # aberto e interpolada linearmente entre este valor e cutoff_voltage.
-    full_charge_voltage: Voltage | None = None
+    full_charge_voltage: Voltage | None = Field(
+        default=None, description="tensão em aberto do pack com carga completa"
+    )
     # x: fracao de carga consumida (0 a 1), y: tensao em circuito aberto.
-    discharge_curve: Curve | None = None
-
-    @model_validator(mode="after")
-    def _curve_units(self) -> Battery:
-        if self.discharge_curve is not None:
-            check_dimension(self.discharge_curve.x_unit, "dimensionless")
-            check_dimension(self.discharge_curve.y_unit, "V")
-        return self
+    discharge_curve: DischargeCurve | None = None
 
 
 class MotorDriver(PartBase):
     """Ponte H ou driver de motor. Valores por canal."""
 
     category: Literal["motor_driver"]
-    channels: int = Field(ge=1)
+    channels: int = Field(ge=1, description="número de motores que a placa ou o CI aciona")
     supply_voltage_min: Voltage
     supply_voltage_max: Voltage
-    continuous_current: Current
-    peak_current: Current
+    continuous_current: Current = Field(description="corrente contínua por canal")
+    peak_current: Current = Field(description="corrente de pico ou limite de corrente, por canal")
     # Drivers MOSFET informam resistencia; drivers bipolares (L298N) informam
     # queda de tensao. Um dos dois e obrigatorio.
-    on_resistance: Resistance | None = None
-    voltage_drop: Voltage | None = None
+    on_resistance: Resistance | None = Field(
+        default=None,
+        description="resistência total do caminho, lado alto mais lado baixo (drivers MOSFET)",
+    )
+    voltage_drop: Voltage | None = Field(
+        default=None, description="queda de tensão total da ponte (drivers bipolares)"
+    )
     # Protecao de subtensao: abaixo do limiar a ponte desliga e o motor fica solto;
     # religa quando a tensao passa do limiar mais a histerese.
     undervoltage_shutdown: Voltage | None = None
@@ -173,12 +241,3 @@ class MotorDriver(PartBase):
         if (self.on_resistance is None) == (self.voltage_drop is None):
             raise ValueError("informe exatamente um: on_resistance ou voltage_drop")
         return self
-
-
-Part = Annotated[DCGearMotor | Battery | MotorDriver, Field(discriminator="category")]
-
-PART_MODELS: dict[str, type[PartBase]] = {
-    "dc_gearmotor": DCGearMotor,
-    "battery": Battery,
-    "motor_driver": MotorDriver,
-}

@@ -2,7 +2,7 @@
 
 Bancada virtual de robótica. Nome do pacote: `bancada`.
 
-Estado deste documento: Fase 0 aprovada em 2026-12-18, com as decisões D1 a D6 registradas na seção 12. Fase 1 aprovada (seção 15, PR 1 aberto para `main`). Fase 2 aprovada (seção 16, PR 2 aberto para `main`). Fase 3 construída e aguardando revisão (seção 17).
+Estado deste documento: Fase 0 aprovada em 2026-12-18, com as decisões D1 a D6 registradas na seção 12. Fase 1 aprovada (seção 15, PR 1 aberto para `main`). Fase 2 aprovada (seção 16, PR 2 aberto para `main`). Fase 3 aprovada (seção 17; o ensaio na placa real segue pendente). Fase 4 construída e aguardando revisão (seção 18).
 Pesquisa feita em 2026-12-18. Versões e licenças abaixo foram lidas nessa data nas páginas indicadas; o que não foi confirmado em fonte primária está marcado como "não verificado".
 
 ## 1. A regra que segura tudo
@@ -120,9 +120,9 @@ Não encontrei ferramenta aberta que cubra o caminho inteiro (texto, peças reai
 
 | Ferramenta | Reaproveitar | Limite |
 |---|---|---|
-| API do Claude com PDF | Extração com citação de página ([citations](https://platform.claude.com/docs/en/build-with-claude/citations)) | A citação não aponta para imagem: valor lido de gráfico não tem citação automática e nasce `estimado` |
-| Docling (MIT), PyMuPDF | Texto e tabelas como segunda leitura independente | Acerto de tabela na faixa de 60% em benchmark de fornecedor: revisão humana obrigatória |
-| LineFormer | Digitalizar curvas | Devolve pixels; calibração de eixo é à parte |
+| API do Claude com PDF | Extração com citação de página ([citations](https://platform.claude.com/docs/en/build-with-claude/citations)) | A citação não aponta para imagem: valor lido de gráfico não tem citação automática e nasce `estimado`. Na Fase 4 as citações da API foram trocadas por saída estruturada com conferência local (seção 18) |
+| Docling (MIT), PyMuPDF (AGPL: descartado pela D3; a Fase 4 usa pdfplumber, MIT) | Texto e tabelas como segunda leitura independente | Acerto de tabela na faixa de 60% em benchmark de fornecedor: revisão humana obrigatória |
+| LineFormer | Digitalizar curvas | Devolve pixels; calibração de eixo é à parte. Não usado na Fase 4: as curvas saem do traçado vetorial do PDF |
 | React, react-three-fiber, urdf-loaders | Editor 3D | |
 | Viser (Apache-2.0) | Visualizador das Fases 1 a 4, antes do editor existir | |
 | MuJoCo WASM oficial | Pré-visualização offline no navegador, mais tarde | Ainda "WIP" segundo o próprio README |
@@ -522,3 +522,76 @@ A porta serial da placa conta como sistema externo. Com `BANCADA_DRY_RUN` no pad
 ### Compilador
 
 O firmware do PC é compilado com o Zig (pacote `ziglang`, no extra `dev`), que traz um clang para Windows e Linux sem instalar nada no sistema. A primeira compilação leva cerca de 2 minutos no Windows; depois fica em cache por hash dos fontes. Outro compilador entra por `BANCADA_CXX`.
+
+## 18. Fase 4: biblioteca em escala e ingestão de datasheets
+
+Estado: construída, aguardando sua revisão. **O critério da seção 13 não fecha inteiro**: duas das três partes dependem de coisas que só você pode fazer ou autorizar.
+
+| Parte do critério | Situação |
+|---|---|
+| Toda peça gerada nasce `nao_revisado` | passa em teste; a única escrita de `aprovado` no código é o comando de aprovação, que exige o nome de quem revisou |
+| Todas as categorias têm schema | passa: 27 categorias, cada uma com classe, registro, gabarito e uma peça fictícia de teste |
+| Ao menos uma peça real aprovada por categoria | **não atendido**: 0 de 27. Só uma pessoa aprova. `bancada parts coverage --strict` é o teste que fecha isto |
+| Acerto de valor e página acima de um limiar medido e publicado | **não medido**. O medidor existe e é testado, mas não há credencial da API neste PC, e o gabarito são peças aprovadas, que ainda não existem. Nenhum limiar foi publicado porque nenhum foi medido |
+
+A chamada à API do Claude nunca rodou de verdade. Os testes cobrem o pedido (contra a assinatura do SDK instalado), o tratamento da resposta e os erros, com um cliente falso.
+
+### Categorias
+
+27 categorias em `src/bancada/parts/` (`schema.py`, `actuators.py`, `electronics.py`, `sensors.py`, `mechanics.py`), reunidas em `registry.py`: motor DC com redução, brushless, ESC, servo, motor de passo, atuador linear, bateria, driver, regulador, microcontrolador, computador embarcado, câmera, IMU, sensor de distância (ToF e LiDAR), encoder, sensor de corrente, sensor de força, roda, esteira, garra, rolamento, engrenagem, polia, correia, parafuso, perfil estrutural e material.
+
+A regra da fonte vale para todas, e há um teste por categoria: unidade de dimensão errada não valida e número sem fonte não valida. `bancada parts template <categoria>` gera o arquivo em branco, que de propósito não valida enquanto não for preenchido.
+
+Os schemas das categorias novas ainda não são consumidos pela simulação. Os campos foram escolhidos pelo que os módulos futuros vão precisar e podem mudar quando esses módulos forem construídos.
+
+### Ingestão: quem lê e quem confere
+
+```
+PDF -> pdf.py (texto, palavras e traçados por página)
+    -> extract.py (Claude: valor como impresso, unidade, página, citação)
+    -> verify.py (o número está na página citada? a citação está? a citação contém o número?)
+    -> draft.py (só o que conferiu entra; unidade conferida pelo pint)
+    -> rascunhos/<id>.yaml (nao_revisado) + <id>.ingest.json (o que entrou, o que ficou de fora e por quê)
+```
+
+O modelo extrai; o código confere. Um valor só entra na peça se o número estiver impresso na página citada, se a citação estiver nessa página e se a citação contiver o número. Citação parafraseada (80% ou mais das palavras na página) entra marcada como fraca; abaixo disso é rejeitada. O que é rejeitado fica fora do arquivo e aparece no relatório com o motivo. Se faltar campo obrigatório, o rascunho diz `INCOMPLETO` e não valida como peça.
+
+O modelo não converte unidade: devolve o número e a unidade como impressos, e o `pint` converte. Assim um erro de conversão não passa escondido.
+
+O que a conferência não pega: um número certo atribuído ao campo errado quando os dois estão na mesma página (a corrente em vazio no lugar da de travamento). Para isso existe a revisão humana e o medidor de acerto.
+
+Mudanças em relação à seção 4, que foi escrita antes de construir:
+
+- **Citações da API não são usadas.** São incompatíveis com saída estruturada no mesmo pedido. A saída estruturada com conferência local cobre o mesmo papel e é verificável sem confiar no modelo.
+- **pdfplumber (MIT) no lugar do PyMuPDF.** O PyMuPDF é AGPL, o que conflita com a decisão D3.
+- **LineFormer não é usado.** Curvas são lidas do desenho vetorial do PDF, sem modelo de visão.
+
+### Curvas desenhadas
+
+`curves.py` lê curvas de gráficos vetoriais: acha os eixos, calibra a escala pelos números do eixo (linear ou logarítmica, por mínimos quadrados), prende cada número à marca ou linha de grade mais próxima, amostra as Bézier e simplifica o traçado. Contra a função com que o gráfico de teste foi desenhado, o erro fica abaixo de 0,2% da faixa do eixo.
+
+Curva digitalizada entra sempre como `estimado`, nunca `datasheet`, com a incerteza da escala na nota. Se o gráfico tem mais de uma curva, ou se os eixos não têm a dimensão que o campo pede (descarga em mAh em vez de fração de carga), a curva fica pendente e a escolha é de uma pessoa, com `bancada ingest curve`.
+
+### Revisão e aprovação
+
+- `bancada parts review <peça> --pdf <datasheet>` mostra cada valor, o mesmo valor na unidade de referência do campo (para pegar erro de unidade), a citação, e confere se o número está na página citada.
+- `bancada parts approve <peça> --reviewer NOME [--pdf ...] [--to PASTA]` grava `aprovado`, quem revisou e quando. O schema recusa peça aprovada sem assinatura. Com `--pdf`, recusa se algum número não estiver na página.
+- `bancada parts coverage` conta peças e aprovadas por categoria.
+- `bancada ingest bench --pdfs PASTA` mede o acerto contra as peças aprovadas que têm `<id>.pdf` na pasta: achou, valor certo (em SI, tolerância de 0,5%), página certa.
+
+### Configuração
+
+| Variável | Padrão | O que faz |
+|---|---|---|
+| `ANTHROPIC_API_KEY` ou login `ant auth login` | sem padrão | credencial da API |
+| `BANCADA_INGEST_MODEL` | `claude-opus-5-5` | modelo da extração |
+| `BANCADA_INGEST_FALLBACK` | `default` | se o modelo recusar, a API refaz em outro modelo e o relatório registra qual respondeu; `off` desliga |
+
+### Limites
+
+- **PDF escaneado não é aceito.** Sem camada de texto não há como conferir, e a ingestão recusa em vez de aceitar sem conferência. OCR não foi implementado.
+- **Gráfico em imagem (raster) não é lido.** Só traçado vetorial. Eixo à direita ou em cima, e números de eixo convertidos em contorno, também não.
+- **O PDF inteiro vai para a API da Anthropic.** É uma leitura, não uma escrita, e por isso não passa pelo `BANCADA_DRY_RUN`; acontece só quando você roda `bancada ingest datasheet` sem `--recorded`. Não use com documento confidencial.
+- **Limite de 32 MB e 600 páginas por PDF.** Acima disso a ingestão recusa; não corta.
+- **As três peças reais da Fase 1 não foram conferidas contra os PDFs** com `parts review --pdf`: os datasheets não foram baixados. Várias grandezas delas ainda estão sem página citada, o que a revisão aponta.
+- **"Milhares de peças"** é meta, não estado: a biblioteca real tem 3 peças, nenhuma aprovada.

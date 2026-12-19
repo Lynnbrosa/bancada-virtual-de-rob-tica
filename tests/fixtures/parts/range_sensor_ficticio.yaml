@@ -1,0 +1,71 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.range-sensor-ficticio
+category: range_sensor
+manufacturer: Teste
+model: RANGE_SENSOR-FICTICIO-1
+technology: tof
+range_min:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+range_max:
+  value: 2
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+accuracy:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+fov_horizontal:
+  value: 1
+  unit: rad
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+fov_vertical:
+  value: 1
+  unit: rad
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+angular_resolution:
+  value: 1
+  unit: rad
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+scan_rate:
+  value: 1
+  unit: Hz
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+supply_voltage:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+supply_current:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+interface: ficticio

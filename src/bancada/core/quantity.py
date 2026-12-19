@@ -73,6 +73,11 @@ class Quantity(BaseModel):
         return to_si(self.value, self.unit)[1]
 
 
+class Dimension(str):
+    """Marca, na anotacao do campo, a dimensao que ele exige (uma unidade de
+    referencia). Serve a quem inspeciona o schema: o gabarito de peca e a ingestao."""
+
+
 def quantity_of(dimension: str) -> type[Quantity]:
     """Tipo anotado: Quantity cuja unidade tem a dimensao de `dimension`.
 
@@ -85,4 +90,4 @@ def quantity_of(dimension: str) -> type[Quantity]:
         check_dimension(q.unit, dimension)
         return q
 
-    return Annotated[Quantity, AfterValidator(_check)]  # type: ignore[return-value]
+    return Annotated[Quantity, AfterValidator(_check), Dimension(dimension)]  # type: ignore[return-value]

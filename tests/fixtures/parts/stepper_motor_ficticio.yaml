@@ -1,0 +1,69 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.stepper-motor-ficticio
+category: stepper_motor
+manufacturer: Teste
+model: STEPPER_MOTOR-FICTICIO-1
+step_angle:
+  value: 1
+  unit: rad
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+phases: 2
+rated_current:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+phase_resistance:
+  value: 1
+  unit: ohm
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+phase_inductance:
+  value: 1
+  unit: H
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+holding_torque:
+  value: 1
+  unit: N*m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+detent_torque:
+  value: 1
+  unit: N*m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+rotor_inertia:
+  value: 1
+  unit: kg*m^2
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+torque_speed_curve:
+  x_unit: rad/s
+  y_unit: N*m
+  points:
+  - - 0
+    - 1
+  - - 1
+    - 0.5
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 2
+    note: curva ficticia
+  confidence: estimado

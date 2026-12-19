@@ -1,0 +1,88 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.microcontroller-ficticio
+category: microcontroller
+manufacturer: Teste
+model: MICROCONTROLLER-FICTICIO-1
+supply_voltage_min:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+supply_voltage_max:
+  value: 2
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+logic_voltage:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+brownout_voltage:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+active_current:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+sleep_current:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+clock_frequency:
+  value: 1
+  unit: Hz
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+flash:
+  value: 1
+  unit: bit
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+ram:
+  value: 1
+  unit: bit
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+gpio_count: 2
+pin_current_max:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+total_pin_current_max:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+adc_bits: 2
+pwm_bits: 2
+interfaces:
+- ficticio

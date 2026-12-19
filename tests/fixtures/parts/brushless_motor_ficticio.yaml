@@ -1,0 +1,63 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.brushless-motor-ficticio
+category: brushless_motor
+manufacturer: Teste
+model: BRUSHLESS_MOTOR-FICTICIO-1
+speed_constant:
+  value: 1
+  unit: rad/s/V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+winding_resistance:
+  value: 1
+  unit: ohm
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+no_load_current:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+no_load_voltage:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+max_current:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+max_voltage:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+max_power:
+  value: 1
+  unit: W
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+pole_count: 2
+rotor_inertia:
+  value: 1
+  unit: kg*m^2
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet

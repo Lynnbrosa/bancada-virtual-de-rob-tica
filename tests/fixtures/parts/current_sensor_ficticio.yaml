@@ -1,0 +1,58 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.current-sensor-ficticio
+category: current_sensor
+manufacturer: Teste
+model: CURRENT_SENSOR-FICTICIO-1
+technology: shunt
+current_max:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+shunt_resistance:
+  value: 1
+  unit: ohm
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+sensitivity:
+  value: 1
+  unit: V/A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+resolution_bits: 2
+bus_voltage_max:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+gain_error:
+  value: 1
+  unit: dimensionless
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+offset_current:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+bandwidth:
+  value: 1
+  unit: Hz
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+interface: ficticio
