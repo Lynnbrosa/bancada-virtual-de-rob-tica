@@ -33,7 +33,7 @@ from urllib.parse import urlparse
 import numpy as np
 import yaml
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -316,6 +316,46 @@ def create_app(
     @app.get("/api/parts")
     def parts() -> list[dict]:
         return [_part_summary(p) for p in library().values()]
+
+    # Modelo 3D real da peca, quando o arquivo do fabricante ja esta nesta maquina
+    # (`bancada parts model <id> --fetch`). O servidor nunca baixa nada: sem arquivo
+    # local a resposta e 404 e a interface desenha o corpo de reserva.
+    def _local_model(part: PartBase) -> Path | None:
+        from bancada.cad import part_model
+
+        try:
+            source = part_model.local_path(part)
+        except part_model.PartModelError:  # peca sem model_3d
+            return None
+        return source if source.is_file() else None
+
+    @app.get("/api/parts/models")
+    def part_models() -> list[str]:
+        """Ids das pecas que tem modelo local, para a interface so pedir esses."""
+        return [p.id for p in library().values() if _local_model(p) is not None]
+
+    @app.get("/api/parts/{part_id}/model.glb")
+    def part_model_glb(part_id: str) -> FileResponse:
+        from bancada.cad import part_model
+
+        part = library().get(part_id)
+        source = _local_model(part) if part is not None else None
+        if part is None or source is None:
+            raise HTTPException(status_code=404, detail="sem modelo 3D local para esta peça")
+        glb = source if source.suffix.lower() == ".glb" else source.with_suffix(".glb")
+        if glb != source and (not glb.is_file() or glb.stat().st_mtime < source.stat().st_mtime):
+            # Convertido uma vez e guardado ao lado do STEP. Nome temporario e troca
+            # atomica: dois pedidos ao mesmo tempo nao deixam um arquivo pela metade.
+            partial = glb.with_name(f"{glb.stem}.{threading.get_ident()}.partial.glb")
+            try:
+                part_model.write_glb(source, part, partial)
+                partial.replace(glb)
+            except Exception as exc:  # kernel de CAD ausente ou STEP ilegivel
+                partial.unlink(missing_ok=True)
+                raise HTTPException(
+                    status_code=404, detail=f"o modelo local não pôde ser convertido: {exc}"
+                ) from exc
+        return FileResponse(glb, media_type="model/gltf-binary")
 
     @app.get("/api/projects")
     def projects() -> list[str]:

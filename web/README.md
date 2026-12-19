@@ -69,8 +69,12 @@ No PowerShell: `$env:BANCADA_E2E = "1"; uv run pytest tests/test_e2e.py`.
 Sem `BANCADA_E2E=1`, ou sem `web/dist`, os testes aparecem como pulados, e o
 `uv run pytest` normal não precisa de navegador. O teste `test_screenshots`
 regrava as capturas de `web/screenshots/` (editor e simulação, temas claro e
-escuro, 1440 x 900). `tests/test_e2e_6b.py` cobre o catálogo, o encaixe e a vista
-elétrica, e grava `catalogo-3d-*.png` e `eletrica-*.png` (1440 e 1024 de largura).
+escuro, 1440 x 900). `tests/test_e2e_6b.py` cobre o catálogo, o encaixe, a vista
+elétrica, as cotas da cena, o cartão de veredito e o modelo 3D local da peça, e
+grava `cena-3d-*.png`, `cena-3d-repouso-*.png`, `catalogo-3d-*.png` e
+`eletrica-*.png` (1440 e 1024 de largura, temas claro e escuro). Os dois arquivos
+sobem o servidor com `BANCADA_MODELS_DIR` numa pasta vazia, para a vista desenhar
+o mesmo corpo em qualquer máquina.
 
 ## Como o código está organizado
 
@@ -89,6 +93,14 @@ elétrica, e grava `catalogo-3d-*.png` e `eletrica-*.png` (1440 e 1024 de largur
 - `src/partGeometry.ts` e `src/thumbs.ts`: o corpo de reserva da peça (envelope)
   em geometria do three.js, e a miniatura do catálogo desenhada com ele uma vez
   por peça e por tema.
+- `src/sceneLook.ts`: os materiais da cena por papel visual (alumínio, borracha,
+  placa, termorretrátil, metal do motor). São só aparência: a física não os lê.
+- `src/partModel.ts`: o modelo 3D real da peça (`GET /api/parts/{id}/model.glb`),
+  pedido só para as peças que o servidor lista em `GET /api/parts/models`; sem
+  modelo local a peça fica com o envelope.
+- `src/components/SceneDress.tsx`: a luz de ambiente, o piso como tapete de
+  medida (grade de 10 mm, marcada a cada 100 mm, numerada em mm), a cota do
+  ângulo da rampa, o rastro e a cota da distância durante a reprodução.
 - `src/fit.ts`: o pedido de encaixe (`POST /api/fit`). O navegador só propõe o
   par de pontos; a conta é do servidor.
 - `src/components/`: barra de cima, catálogo (`Catalog.tsx`), estrutura, vista 3D,

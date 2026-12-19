@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { categorySlot } from "./categories";
 import { partSolids } from "./partGeometry";
+import { partLook } from "./sceneLook";
 import type { Theme } from "./theme";
 import type { Part } from "./types";
 
@@ -42,13 +43,18 @@ export function thumbnail(part: Part, theme: Theme): string | null {
   const sun = new THREE.DirectionalLight(0xffffff, 1.8);
   sun.position.set(0.6, -0.5, 1.4);
   scene.add(sun);
-  const fill = new THREE.MeshStandardMaterial({
-    color: theme.categories[categorySlot(part.category) - 1],
-    roughness: 0.75,
-    metalness: 0.05,
-  });
+  // A cor do material da cena (sem o brilho de metal: aqui nao ha ambiente para refletir).
+  const envelope = part.geometry?.envelope ?? [];
+  const fills = solids.solids.map(
+    (_, i) =>
+      new THREE.MeshStandardMaterial({
+        color: partLook(part.category, envelope[i]?.name ?? "", theme.categories[categorySlot(part.category) - 1]).color,
+        roughness: 0.75,
+        metalness: 0.05,
+      }),
+  );
   const line = new THREE.LineBasicMaterial({ color: theme.edge });
-  for (const g of solids.solids) scene.add(new THREE.Mesh(g, fill));
+  solids.solids.forEach((g, i) => scene.add(new THREE.Mesh(g, fills[i])));
   for (const g of solids.edges) scene.add(new THREE.LineSegments(g, line));
 
   // Mesma direcao de olhar da vista 3D, sem perspectiva: z para cima.
@@ -59,7 +65,7 @@ export function thumbnail(part: Part, theme: Theme): string | null {
   camera.lookAt(solids.center);
   gl.render(scene, camera);
   const url = gl.domElement.toDataURL("image/png");
-  fill.dispose();
+  fills.forEach((m) => m.dispose());
   line.dispose();
   cache.set(key, url);
   return url;

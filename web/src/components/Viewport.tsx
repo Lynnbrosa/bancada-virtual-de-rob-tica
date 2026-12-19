@@ -12,12 +12,15 @@ import { errorsOf } from "../api";
 import { categoryLabel, categorySlot, mountTypeLabel } from "../categories";
 import { refit, type FitTarget } from "../fit";
 import { partSolids, placementMatrix } from "../partGeometry";
+import { usePartModel } from "../partModel";
+import { bodyLook, partLook, type Look } from "../sceneLook";
 import { frameAtCursor, useCursor, useSim } from "../sim";
 import { structureKey, useStore } from "../state/store";
 import { useTheme, type Theme } from "../theme";
-import type { Geom, Mount, MountPointInfo, Part, Scene } from "../types";
+import type { EnvelopeShape, Geom, Mount, MountPointInfo, Part, Scene } from "../types";
 import { bodyLocalToRobot, mmVec, mountLocal, mulVec, num, parsePose, type Vec3 } from "../units";
 import { newMount, PART_MIME, usePlaceByFit } from "./Catalog";
+import { datumOf, Mat, MatNumbers, RampAngle, Surroundings, Travel, WheelDress } from "./SceneDress";
 import { ICON, IconButton } from "./ui";
 
 // Tem que valer antes de criar camera e controles: z e o "para cima".
@@ -42,7 +45,7 @@ function quat(q: number[]): THREE.Quaternion {
   return new THREE.Quaternion(q[1], q[2], q[3], q[0]);
 }
 
-function GeomMesh({ geom, color, edge }: { geom: Geom; color: string; edge: string }) {
+function GeomMesh({ geom, look, edge }: { geom: Geom; look: Look; edge: string | null }) {
   const meshGeometry = useMemo(() => {
     if (geom.shape !== "mesh" || !geom.vertices || !geom.faces) return null;
     const g = new THREE.BufferGeometry();
@@ -65,59 +68,11 @@ function GeomMesh({ geom, color, edge }: { geom: Geom; color: string; edge: stri
         {geom.shape === "box" && <boxGeometry args={[2 * a, 2 * b, 2 * c]} />}
         {geom.shape === "cylinder" && <cylinderGeometry args={[a, a, 2 * b, 48]} />}
         {geom.shape === "sphere" && <sphereGeometry args={[a, 32, 16]} />}
-        <meshStandardMaterial color={color} roughness={0.75} metalness={0.05} />
-        {geom.shape !== "mesh" && <Edges threshold={30} color={edge} />}
+        <meshStandardMaterial {...look} />
+        {/* Com luz e sombra a forma se le sozinha: aresta so para marcar a selecao. */}
+        {edge !== null && geom.shape !== "mesh" && <Edges threshold={30} color={edge} raycast={noRaycast} />}
       </mesh>
-    </group>
-  );
-}
-
-// Chao (plano ou rampa) com uma grade discreta de 100 mm, mais forte a cada metro.
-// A grade e uma textura de 1 m x 1 m repetida, nao linhas: segmentos de 20 m que
-// passam por tras da camera somem em alguns rasterizadores.
-function Ground({ geom, theme }: { geom: Geom; theme: Theme }) {
-  const [hx, hy] = geom.size;
-  const anisotropy = useThree((three) => three.gl.capabilities.getMaxAnisotropy());
-  const texture = useMemo(() => {
-    const size = 1024;
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = size;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = theme.ground;
-    ctx.fillRect(0, 0, size, size);
-    const cell = size / 10;
-    ctx.fillStyle = theme.grid;
-    for (let i = 1; i < 10; i++) {
-      ctx.fillRect(Math.round(i * cell) - 1, 0, 2, size);
-      ctx.fillRect(0, Math.round(i * cell) - 1, size, 2);
-    }
-    // A linha do metro fica na borda do ladrilho: metade de cada lado.
-    ctx.fillStyle = theme.gridMajor;
-    for (const edge of [0, size - 2]) {
-      ctx.fillRect(edge, 0, 2, size);
-      ctx.fillRect(0, edge, size, 2);
-    }
-    const t = new THREE.CanvasTexture(canvas);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = anisotropy;
-    return t;
-  }, [theme, anisotropy]);
-  useEffect(() => () => texture.dispose(), [texture]);
-  useEffect(() => {
-    texture.repeat.set(2 * hx, 2 * hy);
-  }, [texture, hx, hy]);
-  return (
-    <group position={geom.pos as Vec3} quaternion={quat(geom.quat)}>
-      {/* Chao sem iluminacao (a cor exata do tema) e, por cima, so a sombra. */}
-      <mesh>
-        <planeGeometry args={[2 * hx, 2 * hy]} />
-        <meshBasicMaterial map={texture} />
-      </mesh>
-      <mesh receiveShadow position={[0, 0, 0.001]}>
-        <planeGeometry args={[2 * hx, 2 * hy]} />
-        <shadowMaterial transparent opacity={theme.dark ? 0.45 : 0.16} />
-      </mesh>
+      {geom.shape === "cylinder" && <WheelDress radius={a} half={b} />}
     </group>
   );
 }
@@ -176,6 +131,42 @@ function PointGizmo(props: { info: MountPointInfo; target: FitTarget; theme: The
   );
 }
 
+// Rotulo na face de cima da caixa: so o modelo e o fabricante que estao na ficha
+// da peca. Ocupa a face que o envelope da; nenhuma medida sai daqui.
+function PartLabel({ shape, lines }: { shape: EnvelopeShape & { shape: "box" }; lines: string[] }) {
+  const [sx, sy, sz] = shape.size;
+  const matrix = useMemo(() => placementMatrix(shape.at), [shape]);
+  const texture = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = Math.max(64, Math.round((512 * sy * 0.56) / (sx * 0.86)));
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#e9e6dc";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#1b1d1f";
+    ctx.textBaseline = "middle";
+    ctx.font = `600 ${Math.round(canvas.height * 0.34)}px ui-sans-serif, "Segoe UI", system-ui, sans-serif`;
+    ctx.fillText(lines[0], 20, canvas.height * 0.36, canvas.width - 40);
+    ctx.font = `400 ${Math.round(canvas.height * 0.24)}px ui-sans-serif, "Segoe UI", system-ui, sans-serif`;
+    ctx.fillStyle = "#3a3f44";
+    ctx.fillText(lines[1], 20, canvas.height * 0.74, canvas.width - 40);
+    const t = new THREE.CanvasTexture(canvas);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    return t;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sx, sy, lines[0], lines[1]]);
+  useEffect(() => () => texture.dispose(), [texture]);
+  return (
+    <group matrix={matrix} matrixAutoUpdate={false}>
+      <mesh position={[0, 0, sz + 0.0002]} raycast={noRaycast} receiveShadow>
+        <planeGeometry args={[sx * 0.86, sy * 0.56]} />
+        <meshStandardMaterial map={texture} color="#b9b9b9" roughness={0.7} metalness={0} />
+      </mesh>
+    </group>
+  );
+}
+
 // Uma peca montada: o corpo de reserva da peca (envelope) ou, sem ele, o
 // marcador. As arestas tambem sao desenhadas sem teste de profundidade, fracas,
 // para a peca continuar visivel quando esta dentro de um corpo.
@@ -195,6 +186,23 @@ function MountedPart(props: {
   const category = part?.category ?? "";
   const color = theme.categories[categorySlot(category) - 1];
   const solids = part ? partSolids(part) : null;
+  const envelope = part?.geometry?.envelope ?? [];
+  // Modelo real da peca, quando o servidor tem o arquivo local; senao o envelope.
+  const source = usePartModel(part);
+  const model = useMemo(() => {
+    if (!source) return null;
+    const copy = source.clone(true);
+    const material = new THREE.MeshStandardMaterial(partLook(category, "", color));
+    copy.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.material = material;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData = { ...mesh.userData, mount: mount.name };
+    });
+    return copy;
+  }, [source, category, color, mount.name]);
   const click = (e: { delta: number; stopPropagation: () => void }) => {
     if (e.delta > DRAG_PIXELS || gizmoJustReleased()) return;
     e.stopPropagation();
@@ -208,29 +216,40 @@ function MountedPart(props: {
       position={props.local.pos}
       quaternion={props.local.quat}
       ref={(o) => props.register(`mount:${mount.name}`, o)}
-      userData={{ mountGroup: mount.name, model: solids ? "corpo" : "marcador" }}
+      userData={{ mountGroup: mount.name, model: model ? "glb" : solids ? "corpo" : "marcador" }}
     >
       {solids ? (
         <>
-          {solids.solids.map((geometry, i) => (
-            <mesh
-              key={i}
-              geometry={geometry}
-              dispose={null}
-              castShadow
-              userData={{ mount: mount.name }}
-              onClick={click}
-              onPointerMove={point}
-              onPointerOut={() => setHover(false)}
-            >
-              <meshStandardMaterial color={color} roughness={0.75} metalness={0.05} />
-            </mesh>
-          ))}
-          {solids.edges.map((geometry, i) => (
+          {model ? (
+            <primitive object={model} onClick={click} onPointerMove={point} onPointerOut={() => setHover(false)} />
+          ) : (
+            solids.solids.map((geometry, i) => (
+              <mesh
+                key={i}
+                geometry={geometry}
+                dispose={null}
+                castShadow
+                receiveShadow
+                userData={{ mount: mount.name }}
+                onClick={click}
+                onPointerMove={point}
+                onPointerOut={() => setHover(false)}
+              >
+                <meshStandardMaterial {...partLook(category, envelope[i]?.name ?? "", color)} />
+              </mesh>
+            ))
+          )}
+          {!model && category === "battery" && part && envelope[0]?.shape === "box" && (
+            <PartLabel shape={envelope[0]} lines={[part.model, part.manufacturer]} />
+          )}
+          {/* Com o modelo real, o aramado do corpo de reserva so marca a selecao. */}
+          {(!model || props.selected) && solids.edges.map((geometry, i) => (
             <group key={i}>
-              <lineSegments geometry={geometry} dispose={null} raycast={noRaycast}>
-                <lineBasicMaterial color={props.selected ? theme.accent : theme.edge} />
-              </lineSegments>
+              {!model && (
+                <lineSegments geometry={geometry} dispose={null} raycast={noRaycast}>
+                  <lineBasicMaterial color={props.selected ? theme.accent : theme.edge} />
+                </lineSegments>
+              )}
               <lineSegments geometry={geometry} dispose={null} renderOrder={8} raycast={noRaycast}>
                 <lineBasicMaterial
                   color={props.selected ? theme.accent : theme.edge}
@@ -319,6 +338,7 @@ function SceneView(props: {
   const controls = useRef<any>(null);
   const objects = useRef(new Map<string, THREE.Object3D>());
   const light = useRef<THREE.DirectionalLight>(null);
+  const rootNow = useRef(new THREE.Vector3());
   const lastRoot = useRef<THREE.Vector3 | null>(null);
   const dragging = useRef(false);
   // Corpo arrastado fica onde foi solto ate o servidor devolver a cena nova.
@@ -372,21 +392,57 @@ function SceneView(props: {
     held.current = null;
   }, [scene, state.errors]);
 
-  // Enquadra o robo quando um projeto novo aparece.
-  useEffect(() => {
-    let radius = 0.1;
+  // Esfera que contem o robo em repouso: para enquadrar a camera e para afastar
+  // as cotas e a regua do corpo. So leitura das formas que o servidor mandou.
+  const extent = useMemo(() => {
+    const box = new THREE.Box3();
+    const p = new THREE.Vector3();
     scene.geoms.forEach((g) => {
       if (g.body === "world") return;
-      const i = scene.bodies.indexOf(g.body);
-      const p = scene.rest[i] ?? [0, 0, 0];
-      radius = Math.max(radius, Math.hypot(p[0], p[1], p[2]) + Math.max(...g.size));
+      const rest = scene.rest[scene.bodies.indexOf(g.body)];
+      if (!rest) return;
+      const place = new THREE.Matrix4()
+        .compose(
+          new THREE.Vector3(rest[0], rest[1], rest[2]),
+          new THREE.Quaternion(rest[4], rest[5], rest[6], rest[3]),
+          new THREE.Vector3(1, 1, 1),
+        )
+        .multiply(new THREE.Matrix4().compose(new THREE.Vector3(g.pos[0], g.pos[1], g.pos[2]), quat(g.quat), new THREE.Vector3(1, 1, 1)));
+      if (g.shape === "mesh" && g.vertices) {
+        for (let i = 0; i < g.vertices.length; i += 3) {
+          box.expandByPoint(p.set(g.vertices[i], g.vertices[i + 1], g.vertices[i + 2]).applyMatrix4(place));
+        }
+        return;
+      }
+      // Meias dimensoes no referencial da forma; o cilindro tem o eixo em Z.
+      const [a, b, c] = g.size;
+      const half = g.shape === "box" ? [a, b, c] : g.shape === "cylinder" ? [a, a, b] : [a, a, a];
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          for (const sz of [-1, 1]) box.expandByPoint(p.set(sx * half[0], sy * half[1], sz * half[2]).applyMatrix4(place));
+        }
+      }
     });
     const root = scene.rest[0] ?? [0, 0, 0];
-    const center = new THREE.Vector3(root[0], root[1], root[2]);
-    three.camera.position.copy(center).add(new THREE.Vector3(1.6, -2.1, 1.3).multiplyScalar(radius));
-    controls.current?.target.copy(center);
+    if (box.isEmpty()) return { center: new THREE.Vector3(root[0], root[1], root[2]), radius: 0.1, reach: 0.1 };
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    // `reach`: ate onde o robo chega para o lado, a partir do corpo raiz.
+    const reach = Math.max(Math.abs(box.min.y - root[1]), Math.abs(box.max.y - root[1]));
+    return { center: sphere.center, radius: sphere.radius, reach };
+  }, [scene]);
+
+  // Enquadra o robo, em tres quartos, quando um projeto novo aparece: a esfera do
+  // robo cabe na menor dimensao da vista.
+  useEffect(() => {
+    const camera = three.camera as THREE.PerspectiveCamera;
+    const vertical = (camera.fov * Math.PI) / 360;
+    const horizontal = Math.atan(Math.tan(vertical) * (three.size.width / Math.max(1, three.size.height)));
+    const distance = extent.radius / Math.sin(Math.min(vertical, horizontal));
+    const root = scene.rest[0] ?? [0, 0, 0];
+    camera.position.copy(extent.center).add(new THREE.Vector3(1.15, -1.75, 1.0).normalize().multiplyScalar(distance));
+    controls.current?.target.copy(extent.center);
     controls.current?.update();
-    lastRoot.current = center.clone();
+    lastRoot.current = new THREE.Vector3(root[0], root[1], root[2]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.fitKey]);
 
@@ -396,6 +452,7 @@ function SceneView(props: {
     setTarget(props.editable && key ? (objects.current.get(key) ?? null) : null);
   }, [sel, props.editable, scene, locals]);
 
+  // Antes das cotas e da regua (os filhos leem `rootNow` no mesmo quadro).
   useFrame(() => {
     const poses = showSim ? (frameAtCursor()?.poses ?? scene.rest) : scene.rest;
     scene.bodies.forEach((name, i) => {
@@ -423,8 +480,10 @@ function SceneView(props: {
         }
       }
       if (!dragging.current && !held.current) lastRoot.current = root;
+      rootNow.current.copy(root);
       if (light.current) {
-        light.current.position.set(root.x + 0.6, root.y - 0.5, root.z + 1.4);
+        // Luz de luminaria: alta, um pouco a frente e do lado da camera inicial.
+        light.current.position.set(root.x - 0.45, root.y - 0.75, root.z + 1.5);
         light.current.target.position.copy(root);
         light.current.target.updateMatrixWorld();
       }
@@ -485,15 +544,29 @@ function SceneView(props: {
   };
 
   const ground = scene.geoms.filter((g) => g.shape === "plane");
+  const datum = useMemo(() => (ground[0] ? datumOf(scene, ground[0]) : null), [scene]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cotaOffset = extent.reach + 0.03;
   return (
     <>
-      <hemisphereLight args={[theme.sky, theme.bounce, 2.2]} position={[0, 0, 1]} />
-      <directionalLight ref={light} intensity={1.8} castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} shadow-radius={6}>
+      <Surroundings theme={theme} reach={extent.radius} />
+      <hemisphereLight args={[theme.sky, theme.bounce, 1.1]} position={[0, 0, 1]} />
+      <directionalLight
+        ref={light}
+        intensity={2.0}
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.002}
+        shadow-radius={7}
+      >
         <orthographicCamera attach="shadow-camera" args={[-0.7, 0.7, 0.7, -0.7, 0.1, 4]} />
       </directionalLight>
       {ground.map((g, i) => (
-        <Ground key={i} geom={g} theme={theme} />
+        <Mat key={i} geom={g} theme={theme} />
       ))}
+      {ground[0] && <MatNumbers geom={ground[0]} theme={theme} root={rootNow.current} clearance={extent.reach} />}
+      {datum && <RampAngle datum={datum} theme={theme} offset={cotaOffset} root={rootNow.current} />}
+      {datum && showSim && <Travel datum={datum} theme={theme} offset={cotaOffset} />}
       {scene.bodies.map((name, i) => {
         const selected = sel?.kind === "body" && sel.name === name;
         const rest = scene.rest[i];
@@ -524,8 +597,8 @@ function SceneView(props: {
                 <GeomMesh
                   key={k}
                   geom={g}
-                  color={g.shape === "cylinder" || g.shape === "sphere" ? theme.bodyDark : theme.body}
-                  edge={selected ? theme.accent : theme.edge}
+                  look={bodyLook(g)}
+                  edge={selected ? theme.accent : null}
                 />
               ))}
             {(robot?.mounts ?? [])

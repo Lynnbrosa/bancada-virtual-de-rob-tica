@@ -36,7 +36,11 @@ pytestmark = [
 
 
 @pytest.fixture(scope="module")
-def server():
+def server(tmp_path_factory):
+    # Sem modelos 3D locais: a vista desenha o corpo de reserva em qualquer maquina,
+    # mesmo naquela em que o STEP do fabricante foi baixado.
+    previous = os.environ.get("BANCADA_MODELS_DIR")
+    os.environ["BANCADA_MODELS_DIR"] = str(tmp_path_factory.mktemp("sem-modelos"))
     import uvicorn
 
     from bancada.server.app import create_app
@@ -55,6 +59,10 @@ def server():
     yield f"http://127.0.0.1:{port}"
     instance.should_exit = True
     thread.join(timeout=10)
+    if previous is None:
+        os.environ.pop("BANCADA_MODELS_DIR", None)
+    else:
+        os.environ["BANCADA_MODELS_DIR"] = previous
 
 
 @pytest.fixture(scope="module")

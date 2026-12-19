@@ -58,6 +58,8 @@ def hub_part() -> dict:
     part.update(
         id=HUB,
         model="CUBO-FICTICIO-1",
+        # Sem massa o servidor recusa a montagem: valor ficticio, como o resto.
+        mass={"value": 12, "unit": "g", "source": _FAKE, "confidence": "estimado"},
         frame="PECA FICTICIA. Origem no centro da face do cubo; +Z sai da face.",
         envelope=[
             {
@@ -92,7 +94,11 @@ def parts_dir(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def server(parts_dir):
+def server(parts_dir, tmp_path_factory):
+    # Sem modelos 3D locais: a vista desenha o corpo de reserva em qualquer maquina,
+    # mesmo naquela em que o STEP do fabricante foi baixado.
+    previous = os.environ.get("BANCADA_MODELS_DIR")
+    os.environ["BANCADA_MODELS_DIR"] = str(tmp_path_factory.mktemp("sem-modelos"))
     import uvicorn
 
     from bancada.server.app import create_app
@@ -111,6 +117,10 @@ def server(parts_dir):
     yield f"http://127.0.0.1:{port}"
     instance.should_exit = True
     thread.join(timeout=10)
+    if previous is None:
+        os.environ.pop("BANCADA_MODELS_DIR", None)
+    else:
+        os.environ["BANCADA_MODELS_DIR"] = previous
 
 
 @pytest.fixture(scope="module")
@@ -192,6 +202,25 @@ def drag_part(page, part_id, x, y):
     page.mouse.move(x, y, steps=5)
     page.wait_for_timeout(150)
     page.mouse.up()
+
+
+def fit_point_on_screen(page, owner, name):
+    """Onde um ponto de fixacao desenhado esta na tela (pixels da pagina)."""
+    return page.evaluate(
+        """([owner, name]) => {
+            const view = window.__bancadaView;
+            let found = null;
+            view.scene.traverse((o) => {
+                const t = o.userData.fitPoint;
+                if (t && t.owner === owner && t.point === name) found = o;
+            });
+            found.updateWorldMatrix(true, false);
+            const p = found.getWorldPosition(found.position.clone()).project(view.camera);
+            const box = view.canvas.getBoundingClientRect();
+            return [box.left + ((p.x + 1) / 2) * box.width, box.top + ((1 - p.y) / 2) * box.height];
+        }""",
+        [owner, name],
+    )
 
 
 def mount_names(page):
@@ -653,10 +682,13 @@ def test_dropping_the_motor_on_a_compatible_point_fits_it(server, browser):
     pitch = page.get_by_test_id("field-pose-rpy-1")
     pitch.fill("90 deg")
     pitch.press("Enter")
+    wait_checked(page)
+    assert page.get_by_test_id("error-panel").count() == 0
     page.wait_for_timeout(600)
 
     page.get_by_test_id("palette-search").fill("gearmotor")
-    drag_part(page, MOTOR, *on_screen(page, [0.14, 0.02, 0.061]))
+    page.get_by_test_id("fit-point-peca.furo").wait_for()
+    drag_part(page, MOTOR, *fit_point_on_screen(page, "peca", "furo"))
     message = page.get_by_test_id("fit-message")
     message.wait_for()
     assert message.get_attribute("data-ok") == "true", message.inner_text()
@@ -812,7 +844,199 @@ def test_the_workshop_tab_has_its_place_and_is_disabled(server, browser):
     page.context.close()
 
 
-@pytest.mark.parametrize(("scheme", "width"), [("light", 1440), ("dark", 1440), ("light", 1024)])
+def set_ramp(page, angle):
+    field = page.get_by_test_id("scenario-angle")
+    field.fill(angle)
+    field.press("Enter")
+    wait_checked(page)
+
+
+def simulate(page, seconds):
+    page.get_by_test_id("sim-duration").fill(str(seconds))
+    page.get_by_test_id("sim-run").click()
+    page.locator("[data-testid=sim-status][data-status=ended]").wait_for(timeout=120_000)
+    page.get_by_test_id("tab-charts").click()
+
+
+def test_scene_shows_the_ramp_angle_the_trail_and_the_distance(server, browser):
+    """As cotas da cena: o angulo e o do plano desenhado, e a distancia no fim da
+    reproducao e a do resumo do servidor (deslocamento na direcao morro acima)."""
+    page, outside, problems = open_page(browser, server, query="/?e2e")
+    open_example(page)
+    # Piso plano: nao ha angulo para cotar.
+    assert page.get_by_test_id("cota-angle").count() == 0
+    set_ramp(page, "12 deg")
+    angle = page.get_by_test_id("cota-angle")
+    angle.wait_for()
+    assert float(angle.get_attribute("data-degrees")) == pytest.approx(12.0, abs=1e-3)
+    assert angle.inner_text() == "12,0°"
+    # Sem reproducao nao ha distancia.
+    assert page.get_by_test_id("cota-distance").count() == 0
+
+    simulate(page, 2)
+    scrubber = page.get_by_test_id("timeline-scrubber")
+    scrubber.fill(scrubber.get_attribute("max"))
+    distance = page.get_by_test_id("cota-distance")
+    distance.wait_for()
+    page.wait_for_function(
+        "() => Number(document.querySelector('[data-testid=cota-distance]').dataset.meters) > 0.05"
+    )
+    meters = float(distance.get_attribute("data-meters"))
+    # O resumo escreve a distancia com tres algarismos: "1,23 m".
+    summary = page.get_by_test_id("sim-summary").locator("dd").first.inner_text()
+    assert summary.endswith(" m")
+    # A cota le o ultimo quadro desenhado (60 por segundo) e o resumo le o ultimo
+    # passo da fisica: a cerca de 1 m/s, ate 1/60 s de diferenca sao 17 mm.
+    assert meters == pytest.approx(float(summary[:-2].replace(",", ".")), abs=0.025)
+    assert distance.inner_text() == f"{round(meters * 1000)} mm"
+
+    # O angulo cotado acompanha o robo: continua dentro da vista 1 m adiante.
+    view = page.get_by_test_id("viewport").bounding_box()
+    tag = page.get_by_test_id("cota-angle").bounding_box()
+    assert view["x"] <= tag["x"] and tag["x"] + tag["width"] <= view["x"] + view["width"]
+    assert view["y"] <= tag["y"] and tag["y"] + tag["height"] <= view["y"] + view["height"]
+
+    # Cursor no meio: o ponto de cada grafico leva o valor do mesmo quadro da leitura.
+    scrubber.fill("1")
+    page.wait_for_timeout(200)
+    chart = page.get_by_test_id("chart-bus_voltage")
+    assert chart.get_by_test_id("chart-cursor-dot").count() == 1
+    assert chart.get_by_test_id("chart-cursor-value").text_content().strip() == (
+        page.get_by_test_id("chart-value-bus_voltage").inner_text()
+    )
+    assert (
+        page.get_by_test_id("chart-motor_current").get_by_test_id("chart-cursor-dot").count() == 4
+    )
+    halfway = float(page.get_by_test_id("cota-distance").get_attribute("data-meters"))
+    assert 0 < halfway < meters
+    assert outside == [] and problems == [], (outside, problems)
+    page.context.close()
+
+
+def test_verdict_card_above_the_charts_shows_the_deciding_test(server, browser):
+    page, outside, problems = open_page(browser, server, query="/?e2e")
+    open_example(page)
+    page.get_by_test_id("tab-charts").click()
+    assert page.get_by_test_id("verdict-card").count() == 0
+    page.get_by_test_id("verdict-run").click()
+    page.get_by_test_id("verdict-table").wait_for(timeout=180_000)
+    rows = page.get_by_test_id("verdict-row")
+    statuses = rows.evaluate_all(
+        "rows => rows.map((r) => r.querySelector('.status').dataset.status)"
+    )
+    order = ["nao_passa", "passa_com_margem_baixa", "passa"]
+    worst = min((s for s in statuses if s in order), key=order.index)
+
+    page.get_by_test_id("tab-charts").click()
+    card = page.get_by_test_id("verdict-card")
+    card.wait_for()
+    # O cartao leva o pior status entre os testes com veredito, e a margem e a da
+    # linha desse teste na tabela.
+    assert card.get_attribute("data-status") == worst
+    decided = sum(s in order for s in statuses)
+    passing = sum(s in ("passa", "passa_com_margem_baixa") for s in statuses)
+    assert (
+        page.get_by_test_id("verdict-card-count").inner_text() == f"{passing} de {decided} passam"
+    )
+    # Testes sem veredito aparecem ao lado do status, nao escondidos.
+    unassessed = statuses.count("nao_avaliado")
+    if unassessed:
+        shown = page.get_by_test_id("verdict-card-open").inner_text()
+        assert f"{unassessed} sem veredito" in shown
+    margin = page.get_by_test_id("verdict-card-margin").inner_text()
+    test_id = card.get_attribute("data-test")
+    page.get_by_test_id("verdict-card-all").click()
+    row = page.locator(f'[data-testid=verdict-row][data-test="{test_id}"]')
+    assert row.locator(".status").get_attribute("data-status") == worst
+    assert row.locator("td").nth(2).inner_text() == margin
+
+    # Mudar o projeto depois do calculo: o cartao avisa.
+    page.get_by_test_id("tab-charts").click()
+    set_ramp(page, "3 deg")
+    assert "refaça os vereditos" in page.get_by_test_id("verdict-card").inner_text()
+    assert outside == [] and problems == [], (outside, problems)
+    page.context.close()
+
+
+def test_local_part_model_replaces_the_envelope(server, browser, tmp_path):
+    """Com o STEP da peca na pasta local de modelos, a vista desenha o modelo (GLB
+    que o servidor converte) no lugar do corpo de reserva. STEP sintetico: o do
+    fabricante nao esta no repo."""
+    pytest.importorskip("build123d", exc_type=ImportError)
+    from bancada.cad import part_model
+    from bancada.parts import load_library
+    from tests.test_cad_part_model import synthetic_motor_step
+
+    models = """() => {
+        const out = {};
+        window.__bancadaView.scene.traverse((o) => {
+            if (o.userData.mountGroup) out[o.userData.mountGroup] = o.userData.model;
+        });
+        return out;
+    }"""
+    pinned = os.environ["BANCADA_MODELS_DIR"]
+    os.environ["BANCADA_MODELS_DIR"] = str(tmp_path)
+    try:
+        motor = load_library(ROOT / "parts").parts[MOTOR]
+        source = part_model.local_path(motor)
+        source.parent.mkdir(parents=True)
+        synthetic_motor_step(source)
+        page, outside, problems = open_page(browser, server, query="/?e2e")
+        open_example(page)
+        page.wait_for_function(f"() => ({models})().motor_de === 'glb'", timeout=60_000)
+        drawn = page.evaluate(models)
+        assert {drawn[m] for m in ("motor_de", "motor_dd", "motor_te", "motor_td")} == {"glb"}
+        # O modelo esta no referencial da peca, z para cima: corpo para -Z (70 mm),
+        # ressalto e eixo para +Z (22 mm). Um eixo trocado nao passa aqui.
+        low, high = page.evaluate(
+            """() => {
+                let group = null;
+                window.__bancadaView.scene.traverse((o) => {
+                    if (o.userData.mountGroup === 'motor_de') group = o;
+                });
+                group.updateWorldMatrix(true, true);
+                const inverse = group.matrixWorld.clone().invert();
+                const p = group.position.clone();
+                const low = [Infinity, Infinity, Infinity];
+                const high = [-Infinity, -Infinity, -Infinity];
+                group.traverse((o) => {
+                    if (!o.isMesh || o.userData.mount !== 'motor_de') return;
+                    const at = o.geometry.attributes.position;
+                    for (let i = 0; i < at.count; i++) {
+                        p.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld);
+                        p.applyMatrix4(inverse);
+                        [p.x, p.y, p.z].forEach((v, k) => {
+                            low[k] = Math.min(low[k], v);
+                            high[k] = Math.max(high[k], v);
+                        });
+                    }
+                });
+                return [low, high];
+            }"""
+        )
+        assert low == pytest.approx([-0.0185, -0.0185, -0.070], abs=1e-4)
+        assert high == pytest.approx([0.0185, 0.0185, 0.022], abs=1e-4)
+        page.screenshot(path=str(tmp_path / "modelo.png"))
+        # Peca sem modelo local continua com o corpo de reserva.
+        assert drawn["bateria"] == "corpo" and drawn["driver_dianteiro"] == "corpo"
+        # A peca desenhada pelo modelo continua selecionavel pela arvore e com seus pontos.
+        page.get_by_test_id("tree-mount-motor_de").click()
+        page.get_by_test_id("fit-point-motor_de.eixo").wait_for()
+        assert outside == [] and problems == [], (outside, problems)
+        page.context.close()
+    finally:
+        os.environ["BANCADA_MODELS_DIR"] = pinned
+
+    # Sem a pasta, a mesma pagina volta ao corpo de reserva.
+    page, _, _ = open_page(browser, server, query="/?e2e")
+    open_example(page)
+    assert page.evaluate(models)["motor_de"] == "corpo"
+    page.context.close()
+
+
+@pytest.mark.parametrize(
+    ("scheme", "width"), [("light", 1440), ("dark", 1440), ("light", 1024), ("dark", 1024)]
+)
 def test_screenshots_6b(server, browser, scheme, width):
     """Capturas para conferir o desenho das telas novas (web/screenshots)."""
     SHOTS.mkdir(exist_ok=True)
@@ -820,10 +1044,30 @@ def test_screenshots_6b(server, browser, scheme, width):
     context = browser.new_context(viewport={"width": width, "height": 900}, color_scheme=scheme)
     page = context.new_page()
     problems = []
+    outside = []
     page.on("pageerror", lambda exc: problems.append(str(exc)))
+    # Nada vem de fora: fontes, texturas, ambiente e modelos saem do proprio servidor.
+    page.on(
+        "request",
+        lambda r: None if r.url.startswith((server, "data:", "blob:")) else outside.append(r.url),
+    )
     page.goto(server)
     page.get_by_test_id("palette").wait_for()
     open_example(page)
+
+    # A cena como ela abre, e depois numa rampa, com vereditos e a simulacao no meio.
+    page.wait_for_timeout(800)
+    page.screenshot(path=str(SHOTS / f"cena-3d-repouso-{tag}.png"))
+    set_ramp(page, "12 deg")
+    page.get_by_test_id("verdict-run").click()
+    page.get_by_test_id("verdict-table").wait_for(timeout=180_000)
+    simulate(page, 3)
+    page.get_by_test_id("timeline-scrubber").fill("1.8")
+    page.mouse.move(5, 5)
+    page.wait_for_timeout(800)
+    page.screenshot(path=str(SHOTS / f"cena-3d-{tag}.png"))
+    page.get_by_test_id("view-toggle").click()
+    set_ramp(page, "0 deg")
 
     page.get_by_test_id("tree-mount-driver_dianteiro").click()
     page.wait_for_timeout(800)
@@ -836,7 +1080,7 @@ def test_screenshots_6b(server, browser, scheme, width):
     page.mouse.move(5, 5)
     page.wait_for_timeout(300)
     page.screenshot(path=str(SHOTS / f"eletrica-{tag}.png"))
-    for name in ("catalogo-3d", "eletrica"):
+    for name in ("cena-3d-repouso", "cena-3d", "catalogo-3d", "eletrica"):
         assert (SHOTS / f"{name}-{tag}.png").stat().st_size > 20_000
-    assert problems == []
+    assert problems == [] and outside == [], (problems, outside)
     context.close()
