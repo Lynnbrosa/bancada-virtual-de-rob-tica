@@ -145,7 +145,7 @@ def test_meshes_of_a_robot_without_shop_bodies_is_empty(client):
     robot = yaml.safe_load((ROOT / "examples/robo_4_rodas/robo.yaml").read_text(encoding="utf-8"))
     reply = client.post("/api/robot/meshes", json={"document": robot})
     assert reply.status_code == 200
-    assert reply.json() == {"bodies": {}, "meshes": {}, "errors": {}}
+    assert reply.json() == {"bodies": {}, "meshes": {}, "mounts": {}, "errors": {}}
 
 
 def test_mesh_of_the_shop_chassis_is_the_plate_in_metres_in_the_body_frame(client):

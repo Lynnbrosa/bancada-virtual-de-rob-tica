@@ -817,15 +817,16 @@ def test_fit_on_a_body_point_and_turn_between_the_hole_positions(server, browser
     page.context.close()
 
 
-def test_the_workshop_tab_has_its_place_and_is_disabled(server, browser):
+def test_the_view_tabs_switch_and_simulating_returns_to_the_3d_view(server, browser):
     page, _, problems = open_page(browser, server)
     open_example(page)
     tabs = page.get_by_role("tablist", name="Vistas do projeto").get_by_role("tab")
     assert tabs.count() == 3
     assert tabs.nth(0).inner_text() == "Vista 3D" and tabs.nth(1).inner_text() == "Elétrica"
     workshop = page.get_by_test_id("view-tab-oficina")
-    assert workshop.inner_text().startswith("Oficina")
-    assert workshop.is_disabled()
+    # A oficina tem a sua propria bateria de testes (tests/test_e2e_oficina.py).
+    assert workshop.inner_text() == "Oficina"
+    assert workshop.is_enabled()
     assert page.get_by_test_id("view-tab-3d").get_attribute("aria-selected") == "true"
     electrical(page)
     assert page.get_by_test_id("view-tab-eletrica").get_attribute("aria-selected") == "true"

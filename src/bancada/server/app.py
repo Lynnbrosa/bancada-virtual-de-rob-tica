@@ -10,7 +10,14 @@ Rotas (todas sob /api):
     POST /export            documento -> texto YAML
     POST /template/wheeled  cotas -> descricao do robo
     POST /check             robo + cenario -> erros, cena 3D, lista de materiais
-    POST /robot/meshes      robo -> malha de desenho de cada corpo feito na oficina
+    POST /robot/meshes      robo -> malha de desenho e pontos de fixacao de cada corpo
+                            feito na oficina
+    POST /cad/build         peca da oficina (documento ou script do projeto) -> massa,
+                            inercia, caixa, parametros, pontos de fixacao e malha
+    POST /cad/export        idem -> arquivo STEP, STL ou 3MF (os dois ultimos
+                            orientados para impressao)
+    GET  /cad/templates     modelos prontos de peca
+    POST /cad/templates/{id}  argumentos -> documentos de peca do modelo
     GET  /parts/models, /parts/{id}/model.glb   modelo 3D local da peca, se houver
     POST /wiring            robo -> achados das ligacoes eletricas (sem compilar)
     POST /wiring/expand     robo -> fios de terminal trocados por fios de pino
@@ -18,6 +25,7 @@ Rotas (todas sob /api):
     POST /verdict           robo + cenario + missao -> vereditos com Monte Carlo
     POST /report            idem -> relatorio HTML
     WS   /simulate          robo + cenario -> quadros da simulacao, ao vivo
+    WS   /twin              gemeo ao vivo (bancada.server.live)
 """
 
 from __future__ import annotations
@@ -25,17 +33,18 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import os
 import re
 import threading
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
-from urllib.parse import urlparse
+from typing import Any, Literal
+from urllib.parse import quote, urlparse
 
 import numpy as np
 import yaml
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -71,6 +80,15 @@ PROJECT_FILES = {"robot": "robo.yaml", "scenario": "rampa.yaml", "mission": "mis
 DRAW_DEFLECTION_MM = 0.05
 DRAW_MESH_DIGITS = 6  # casas em metros: 1 micrometro
 DRAW_MESH_CACHE = 64  # pecas guardadas em memoria
+# Solidos da oficina guardados em memoria, para exportar sem construir de novo.
+CAD_SOLID_CACHE = 16
+# Pasta do projeto para pecas por script. Sem ela vale a pasta do exemplo aberto.
+ENV_PROJECT_DIR = "BANCADA_PROJECT_DIR"
+CAD_EXPORT_TYPES = {
+    "step": "model/step",
+    "stl": "model/stl",
+    "3mf": "model/3mf",
+}
 
 
 class _Stopped(Exception):
@@ -124,6 +142,35 @@ class FitRequest(BaseModel):
 class DocumentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     document: dict
+
+
+class CadRequest(BaseModel):
+    """Uma peca da oficina: o documento (arvore de features) ou o CAMINHO de um
+    script dentro da pasta do projeto. O texto de um script nunca vem da pagina."""
+
+    model_config = ConfigDict(extra="forbid")
+    document: dict | None = None
+    script: str | None = Field(default=None, max_length=400)
+    # Nome do projeto de exemplo aberto; so vale sem BANCADA_PROJECT_DIR.
+    project: str | None = Field(default=None, pattern=r"^[\w-]+$")
+    # So para script: material e parametros (o documento ja traz os seus).
+    material: str | None = None
+    params: dict[str, str | int | float] | None = None
+
+    @model_validator(mode="after")
+    def _one_source(self) -> CadRequest:
+        if (self.document is None) == (self.script is None):
+            raise ValueError("informe `document` ou `script`")
+        return self
+
+
+class CadExportRequest(CadRequest):
+    format: Literal["step", "stl", "3mf"]
+
+
+class TemplateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    args: dict[str, Any] = {}
 
 
 def _errors(exc: ValidationError, what: str) -> list[dict]:
@@ -202,6 +249,39 @@ def _si(quantity) -> float | None:
     return quantity.si if quantity is not None else None
 
 
+def _mount_info(m: MountPoint) -> dict:
+    """Ponto de fixacao em SI, no referencial de quem o declara."""
+    return {
+        "name": m.name,
+        "type": m.type.value,
+        "at": _placement(m.at),
+        "diameter": _si(m.diameter),
+        "flat": _si(m.flat),
+        "length": _si(m.length),
+        "count": m.count,
+        "circle_diameter": _si(m.circle_diameter),
+        "hole": m.hole,
+        "thread": m.thread,
+        "hole_diameter": _si(m.hole_diameter),
+    }
+
+
+def _body_point(m: MountPoint) -> dict:
+    """O ponto nas duas formas que a interface usa: `info` (SI, para desenhar) e
+    `point` (o documento do ponto, que volta inteiro no pedido de encaixe)."""
+    return {"info": _mount_info(m), "point": m.model_dump(mode="json", exclude_none=True)}
+
+
+def _draw_mesh(vertices: Any, faces: Any) -> dict:
+    """Malha do kernel (mm) no formato da tela: listas planas, vertices em metros."""
+    return {
+        "vertices": [
+            round(float(v) * 1e-3, DRAW_MESH_DIGITS) for v in np.asarray(vertices).ravel()
+        ],
+        "faces": [int(i) for i in np.asarray(faces).ravel()],
+    }
+
+
 def _part_geometry(part: PartBase) -> dict | None:
     """Corpo de reserva, pontos de fixacao e pinos da peca (Fase 6B), em SI. None
     quando a peca nao tem nenhum dos tres: a interface desenha so um marcador."""
@@ -215,22 +295,7 @@ def _part_geometry(part: PartBase) -> dict | None:
         else:
             item.update(diameter=shape.diameter.si, length=shape.length.si, flat=_si(shape.flat))
         envelope.append(item)
-    mounts = [
-        {
-            "name": m.name,
-            "type": m.type.value,
-            "at": _placement(m.at),
-            "diameter": _si(m.diameter),
-            "flat": _si(m.flat),
-            "length": _si(m.length),
-            "count": m.count,
-            "circle_diameter": _si(m.circle_diameter),
-            "hole": m.hole,
-            "thread": m.thread,
-            "hole_diameter": _si(m.hole_diameter),
-        }
-        for m in part.mounts
-    ]
+    mounts = [_mount_info(m) for m in part.mounts]
     pins = [
         {
             "name": p.name,
@@ -371,6 +436,9 @@ def create_app(
     # pelo kernel de CAD e devolvida no proprio referencial, que e o do corpo.
     draw_meshes: dict[str, dict] = {}
     draw_lock = threading.Lock()
+    # O kernel de CAD nao e seguro entre threads: um pedido de cada vez.
+    cad_lock = threading.RLock()
+    cad_solids: dict[tuple[str, str], Any] = {}
 
     @app.post("/api/robot/meshes")
     def robot_meshes(req: DocumentRequest) -> dict:
@@ -383,6 +451,7 @@ def create_app(
         robot = _parse(Robot, req.document, "robot")
         bodies: dict[str, str] = {}
         meshes: dict[str, dict] = {}
+        mounts: dict[str, list[dict]] = {}
         errors: dict[str, str] = {}
         for body in robot.bodies:
             if not isinstance(body.geometry, Solid):
@@ -393,20 +462,19 @@ def create_app(
                 continue
             try:
                 doc = piece_doc(robot, name, workspace)
+                # Os pontos de fixacao sao dados do documento: valem mesmo quando a
+                # peca nao pode ser construida.
+                mounts[name] = [_body_point(m) for m in doc.mounts]
                 # A chave cobre parametros e features; material e nome ficam de fora,
                 # e nenhum dos dois muda a forma.
                 key = cad.cache_key(doc)
                 with draw_lock:
                     mesh = draw_meshes.get(key)
                 if mesh is None:
-                    vertices, faces = cad.tessellate(cad.build_solid(doc).solid, DRAW_DEFLECTION_MM)
-                    mesh = {
-                        "vertices": [
-                            round(float(v) * 1e-3, DRAW_MESH_DIGITS)
-                            for v in np.asarray(vertices).ravel()
-                        ],
-                        "faces": [int(i) for i in np.asarray(faces).ravel()],
-                    }
+                    with cad_lock:
+                        mesh = _draw_mesh(
+                            *cad.tessellate(cad.build_solid(doc).solid, DRAW_DEFLECTION_MM)
+                        )
                     with draw_lock:
                         while len(draw_meshes) >= DRAW_MESH_CACHE:
                             draw_meshes.pop(next(iter(draw_meshes)))
@@ -416,7 +484,257 @@ def create_app(
                 errors[name] = f"feature '{exc.feature_id}': {exc.reason}"
             except (SolidError, cad.CadError, cad.ExprError) as exc:
                 errors[name] = str(exc)
-        return {"bodies": bodies, "meshes": meshes, "errors": errors}
+        return {"bodies": bodies, "meshes": meshes, "mounts": mounts, "errors": errors}
+
+    # --- Oficina de CAD ---------------------------------------------------------
+    #
+    # Nenhuma destas rotas derruba o servidor: falha de feature, de expressao, de
+    # material, de script ou do proprio kernel volta como {ok: false, feature,
+    # message}, com status 200 em /cad/build e /cad/templates e 422 em /cad/export
+    # (que, quando da certo, devolve o arquivo).
+
+    def _cad_failure(exc: Exception, raw: dict | None = None) -> dict:
+        from bancada import cad
+
+        feature = None
+        kind = "erro"
+        if isinstance(exc, cad.FeatureError):
+            feature, message, kind = exc.feature_id, exc.reason, "feature"
+        elif isinstance(exc, ValidationError):
+            first = _errors(exc, "peca")[0]
+            message = f"{first['where']}: {first['message']}"
+            loc = exc.errors()[0]["loc"]
+            features = (raw or {}).get("features")
+            if (
+                len(loc) >= 2
+                and loc[0] == "features"
+                and isinstance(loc[1], int)
+                and isinstance(features, list)
+                and loc[1] < len(features)
+                and isinstance(features[loc[1]], dict)
+            ):
+                found = features[loc[1]].get("id")
+                feature = found if isinstance(found, str) else None
+            if feature is None:
+                # Erro da arvore inteira (referencia a feature que nao existe, furo
+                # sem diametro): a mensagem do validador cita a feature.
+                cited = re.search(r"(?:feature|furo) '([a-z][a-z0-9_]*)'", message)
+                feature = cited.group(1) if cited else None
+            kind = "documento"
+        elif isinstance(exc, cad.ScriptError):
+            message, kind = str(exc), f"script:{exc.kind}"
+        elif isinstance(exc, cad.MaterialError):
+            message, kind = str(exc), "material"
+        elif isinstance(exc, cad.CadError | cad.ExprError):
+            message = str(exc)
+        else:  # o kernel levantou algo que a oficina nao previu
+            message = f"o kernel de CAD falhou: {type(exc).__name__}: {exc}"
+            kind = "kernel"
+        return {"ok": False, "feature": feature, "message": message, "kind": kind}
+
+    def _sketches(doc: Any) -> dict[str, dict]:
+        """Os esbocos com as expressoes ja resolvidas (metros, no referencial 2D do
+        esboco), para a pagina desenhar sem refazer a conta das expressoes. Esboco
+        com expressao que nao resolve fica de fora; o erro aparece na construcao."""
+        from bancada import cad
+
+        try:
+            values = cad.resolve_params(doc.params)
+        except cad.ExprError:
+            return {}
+
+        def si(text: str) -> float:
+            return float(cad.evaluate(text, values).si)
+
+        def pt(point: tuple[str, str]) -> list[float]:
+            return [si(point[0]), si(point[1])]
+
+        out: dict[str, dict] = {}
+        for f in doc.features:
+            if f.op != "esboco":
+                continue
+            try:
+                entities = []
+                for e in f.entities:
+                    if e.retangulo is not None:
+                        r = e.retangulo
+                        item = {"type": "retangulo", "w": si(r.w), "h": si(r.h)}
+                        item.update(center=pt(r.center), mode=r.mode)
+                    elif e.circulo is not None:
+                        c = e.circulo
+                        item = {"type": "circulo", "d": si(c.d), "center": pt(c.center)}
+                        item["mode"] = c.mode
+                    elif e.linha is not None:
+                        item = {"type": "linha", "start": pt(e.linha.start), "end": pt(e.linha.end)}
+                    else:
+                        a = e.arco
+                        item = {"type": "arco", "start": pt(a.start), "end": pt(a.end)}
+                        item["through"] = pt(a.through)
+                    entities.append(item)
+                out[f.id] = {"offset": si(f.offset), "entities": entities}
+            except cad.ExprError:
+                continue
+        return out
+
+    def _project_dir(req: CadRequest) -> Path:
+        from bancada import cad
+
+        env = os.environ.get(ENV_PROJECT_DIR, "").strip()
+        if env:
+            return Path(env)
+        if req.project is None:
+            raise cad.ScriptError(
+                "caminho",
+                "peça por script precisa de uma pasta de projeto: abra um projeto ou "
+                f"defina {ENV_PROJECT_DIR}",
+            )
+        return workspace / req.project
+
+    def _cad_result(req: CadRequest) -> Any:
+        """BuildResult da peca pedida. Levanta os erros da oficina."""
+        from bancada import cad
+        from bancada.cad.script import script_params
+
+        lib = library()
+        if req.document is not None:
+            doc = cad.PecaDoc.model_validate(req.document)
+            cad.find_material(lib, doc.material)
+            key = (cad.cache_key(doc), doc.model_dump_json(include={"name", "material", "mounts"}))
+            with cad_lock:
+                cached = cad_solids.get(key)
+                if cached is None:
+                    cached = cad.build(doc, lib)
+                    while len(cad_solids) >= CAD_SOLID_CACHE:
+                        cad_solids.pop(next(iter(cad_solids)))
+                    cad_solids[key] = cached
+                else:
+                    # A densidade pode ter mudado na biblioteca: mede de novo, sem
+                    # construir de novo.
+                    cached = cad.result_from_solid(
+                        cached.name,
+                        cached.solid,
+                        doc.material,
+                        lib,
+                        params=cached.params,
+                        features=cached.features,
+                        mounts=cached.mounts,
+                        warnings=cached.warnings,
+                    )
+            return cached
+        if not req.material:
+            raise cad.MaterialError("peça por script precisa de um material")
+        cad.find_material(lib, req.material)
+        project = _project_dir(req)
+        real = cad.resolve_script(project, req.script)
+        _, resolved = script_params(req.params)
+        # O subprocesso do script roda fora da trava do kernel: enquanto ele espera
+        # (ate o tempo limite), as outras rotas continuam respondendo.
+        solid = cad.run_script(project, req.script, req.params)
+        with cad_lock:
+            return cad.result_from_solid(real.stem, solid, req.material, lib, params=resolved)
+
+    @app.post("/api/cad/build")
+    def cad_build(req: CadRequest) -> dict:
+        """Constroi a peca e mede o solido exato. Tudo em SI; a malha e so de desenho."""
+        from bancada import cad
+
+        sketches: dict[str, dict] = {}
+        try:
+            if req.document is not None:
+                sketches = _sketches(cad.PecaDoc.model_validate(req.document))
+            result = _cad_result(req)
+            with cad_lock:
+                mesh = _draw_mesh(*cad.tessellate(result.solid, DRAW_DEFLECTION_MM))
+        except HTTPException:
+            raise
+        except Exception as exc:
+            return {**_cad_failure(exc, req.document), "sketches": sketches}
+        lo, hi = result.bounding_box
+        return {
+            "ok": True,
+            "name": result.name,
+            "volume": result.volume,
+            "mass": result.mass,
+            "center_of_mass": list(result.center_of_mass),
+            "inertia": [list(row) for row in result.inertia],
+            "bounding_box": {"min": list(lo), "max": list(hi)},
+            "material": {
+                "id": result.material_id,
+                "density": result.density,
+                "confidence": result.density_confidence,
+                "source": result.density_source,
+                "review_status": result.material_review_status,
+            },
+            "params": [asdict(p) for p in result.params],
+            "features": [asdict(f) for f in result.features],
+            "mounts": [_body_point(m) for m in result.mounts],
+            "warnings": list(result.warnings),
+            "sketches": sketches,
+            "mesh": mesh,
+            "kernel_version": result.kernel_version,
+        }
+
+    @app.post("/api/cad/export")
+    def cad_export(req: CadExportRequest) -> Response:
+        """Arquivo da peca, em mm. STL e 3MF saem orientados para impressao (maior
+        face plana na mesa). Cabecalhos X-Bancada-*: nome do arquivo e, no STL, se a
+        malha saiu fechada e dentro da tolerancia de volume."""
+        from bancada import cad
+
+        headers: dict[str, str] = {}
+        try:
+            result = _cad_result(req)
+            with cad_lock:
+                if req.format == "step":
+                    data = cad.export_step(result.solid)
+                elif req.format == "stl":
+                    stl = cad.export_stl(result.solid, orient=True)
+                    data = stl.data
+                    headers["X-Bancada-Watertight"] = "1" if stl.watertight else "0"
+                    headers["X-Bancada-Within-Tolerance"] = "1" if stl.within_tolerance else "0"
+                else:
+                    oriented, _ = cad.orient_for_print(result.solid)
+                    data = cad.export_3mf(oriented)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=_cad_failure(exc, req.document)) from exc
+        filename = f"{result.name}.{req.format}"
+        headers["X-Bancada-Filename"] = quote(filename)
+        headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename)}"
+        return Response(data, media_type=CAD_EXPORT_TYPES[req.format], headers=headers)
+
+    @app.get("/api/cad/templates")
+    def cad_templates() -> list[dict]:
+        from bancada.cad import templates
+
+        return templates.list_templates()
+
+    @app.post("/api/cad/templates/{template_id}")
+    def cad_template(template_id: str, req: TemplateRequest) -> dict:
+        """Gera os documentos de um modelo pronto. `origins` diz de que peca e campo
+        saiu cada cota; `notes` sao os avisos do modelo."""
+        from bancada.cad import templates
+
+        try:
+            generated = templates.generate(template_id, library(), req.args)
+            pieces = [
+                {
+                    "name": t.doc.name,
+                    "document": t.doc.model_dump(mode="json", exclude_none=True),
+                    "yaml": templates.dump_peca(t.doc),
+                    "origins": dict(t.origins),
+                    "notes": list(t.notes),
+                }
+                for t in generated
+            ]
+        except HTTPException:
+            raise
+        except Exception as exc:
+            if isinstance(exc, templates.TemplateError):
+                return {"ok": False, "feature": None, "message": str(exc), "kind": "modelo"}
+            return _cad_failure(exc)
+        return {"ok": True, "pieces": pieces}
 
     @app.get("/api/projects")
     def projects() -> list[str]:
@@ -692,6 +1010,12 @@ def create_app(
         finally:
             stop.set()
             await worker
+
+    # Gemeo ao vivo (WS /api/twin). Tem que entrar antes do mount de "/": depois
+    # dele o StaticFiles responde por toda rota que ainda nao existe.
+    from bancada.server.live import live_router
+
+    app.include_router(live_router(Path(parts_dir), workspace))
 
     if web_dir is None:
         web_dir = Path(__file__).resolve().parents[3] / "web" / "dist"

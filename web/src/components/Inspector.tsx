@@ -121,8 +121,8 @@ export function Inspector() {
         />
         {g.shape === "solido" && (
           <p className="inline-note" data-testid="solid-piece">
-            Peça <span className="mono">{g.piece}</span>, embutida no documento do robô. A edição da peça entra com a
-            aba Oficina.
+            Peça <span className="mono">{g.piece}</span>
+            {robot.pieces?.[g.piece ?? ""] ? ", embutida no documento do robô. Para editar, abra a peça pela aba Oficina." : ", lida de um arquivo ao lado do robô."}
           </p>
         )}
         {g.shape === "box" && (
@@ -243,6 +243,7 @@ export function Inspector() {
         />
         <SelectRow
           label="Aciona a junta"
+          testId="field-drives-joint"
           value={mount.drives_joint ?? ""}
           options={[{ value: "", label: "nenhuma" }, ...(robot.joints ?? []).map((j) => ({ value: j.name, label: j.name }))]}
           onChange={(v) => set("mount", mount.name, ["drives_joint"], v || undefined, `junta de ${mount.name}`)}

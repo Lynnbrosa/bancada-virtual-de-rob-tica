@@ -192,6 +192,8 @@ export interface Geom {
 export interface MeshesResult {
   bodies: Record<string, string>;
   meshes: Record<string, { vertices: number[]; faces: number[] }>;
+  // peca -> pontos de fixacao que o documento da peca declara.
+  mounts?: Record<string, BodyMountPoint[]>;
   errors: Record<string, string>;
 }
 

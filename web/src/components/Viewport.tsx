@@ -358,6 +358,11 @@ function SceneView(props: {
   const sel = state.selection;
   const robot = state.doc?.robot;
   const solidMeshes = useSolidMeshes(robot);
+  // Os pontos de fixacao dos corpos feitos na oficina alimentam o encaixe.
+  const solidPoints = solidMeshes.points;
+  useEffect(() => {
+    if (solidPoints !== null) dispatch({ type: "body-points", points: solidPoints });
+  }, [solidPoints, dispatch]);
 
   // Pose de cada montagem no referencial do seu corpo, a partir do documento (o
   // servidor so devolve a posicao). Unidade que a interface nao le: fica a posicao
@@ -906,6 +911,9 @@ export function Viewport({ hidden = false }: { hidden?: boolean }) {
               shadows="percentage"
               flat
               dpr={[1, 2]}
+              // Escondida atras de outra aba, a cena para de desenhar: sem tamanho na
+              // tela, cada quadro virava uma tarefa de segundos e travava a pagina.
+              frameloop={hidden ? "never" : "always"}
               camera={{ position: [0.5, -0.65, 0.4], up: [0, 0, 1], fov: 38, near: 0.01, far: 80 }}
               onPointerMissed={(event) => {
                 const from = downAt.current;

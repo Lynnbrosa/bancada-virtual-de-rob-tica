@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { api } from "./api";
-import type { Robot } from "./types";
+import type { BodyMountPoint, Robot } from "./types";
 
 // Aresta mais fechada que isto fica viva; mais aberta, a luz passa suave (o
 // contorno de um furo, o raio de um canto).
@@ -19,9 +19,13 @@ export interface SolidMeshes {
   byBody: Map<string, THREE.BufferGeometry>;
   // peca -> motivo de nao ter sido construida.
   errors: Record<string, string>;
+  // corpo -> pontos de fixacao da sua peca, no referencial do corpo. null enquanto
+  // o servidor nao respondeu para este robo.
+  points: Record<string, BodyMountPoint[]> | null;
 }
 
-const EMPTY: SolidMeshes = { byBody: new Map(), errors: {} };
+const EMPTY: SolidMeshes = { byBody: new Map(), errors: {}, points: null };
+const NO_SOLIDS: SolidMeshes = { byBody: new Map(), errors: {}, points: {} };
 
 export function useSolidMeshes(robot: Robot | undefined): SolidMeshes {
   // So o que muda a forma entra na chave: mover um corpo nao refaz a malha.
@@ -35,7 +39,7 @@ export function useSolidMeshes(robot: Robot | undefined): SolidMeshes {
 
   useEffect(() => {
     if (!key || !robot) {
-      setMeshes(EMPTY);
+      setMeshes((was) => (was.points !== null && Object.keys(was.points).length > 0 ? NO_SOLIDS : EMPTY));
       return;
     }
     const abort = new AbortController();
@@ -54,11 +58,14 @@ export function useSolidMeshes(robot: Robot | undefined): SolidMeshes {
           byPiece.set(piece, geometry);
         }
         const byBody = new Map<string, THREE.BufferGeometry>();
+        const points: Record<string, BodyMountPoint[]> = {};
         for (const [body, piece] of Object.entries(reply.bodies)) {
           const geometry = byPiece.get(piece);
           if (geometry) byBody.set(body, geometry);
+          const declared = reply.mounts?.[piece] ?? [];
+          if (declared.length > 0) points[body] = declared;
         }
-        setMeshes({ byBody, errors: reply.errors });
+        setMeshes({ byBody, errors: reply.errors, points });
       })
       .catch(() => {
         // Sem resposta (ou pedido cancelado): a cena desenha a malha da fisica.

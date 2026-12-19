@@ -16,6 +16,12 @@ import type {
   Wire,
   WiringResult,
 } from "./types";
+import type { BuildReply, PecaDoc, TemplateInfo, TemplateReply } from "./shop/doc";
+
+// Uma peca da oficina no pedido: o documento, ou o caminho de um script do projeto.
+export type CadSource =
+  | { document: PecaDoc }
+  | { script: string; material: string; params: Record<string, string>; project?: string };
 
 export class ApiFailure extends Error {
   errors: ApiError[];
@@ -36,6 +42,11 @@ function normalise(detail: unknown, status: number): ApiError[] {
     });
   }
   if (typeof detail === "string") return [{ where: "servidor", message: detail }];
+  // Falha da oficina de CAD: {ok: false, feature, message}.
+  if (detail !== null && typeof detail === "object" && typeof (detail as { message?: unknown }).message === "string") {
+    const failure = detail as { feature?: string | null; message: string };
+    return [{ where: failure.feature ? `operação ${failure.feature}` : "oficina", message: failure.message }];
+  }
   return [{ where: "servidor", message: `erro ${status}` }];
 }
 
@@ -89,6 +100,21 @@ export const api = {
   // Encaixe de dois pontos de fixacao. A conta e so do servidor.
   fit: (moving: FitEnd, fixed: FitEnd, fixedPose: Pose, position: number) =>
     json<FitResult>("/api/fit", { moving, fixed, fixed_pose: fixedPose, position }),
+  // Oficina de CAD. Falha de feature volta como resposta ({ok: false}), nao como erro.
+  cadBuild: (source: CadSource, signal?: AbortSignal) => json<BuildReply>("/api/cad/build", source, signal),
+  cadExport: async (source: CadSource & { format: "step" | "stl" | "3mf" }) => {
+    const reply = await request("/api/cad/export", source);
+    return {
+      name: decodeURIComponent(reply.headers.get("X-Bancada-Filename") ?? `peca.${source.format}`),
+      blob: await reply.blob(),
+      // So o STL traz a conferencia da malha.
+      watertight: reply.headers.get("X-Bancada-Watertight") !== "0",
+      withinTolerance: reply.headers.get("X-Bancada-Within-Tolerance") !== "0",
+    };
+  },
+  cadTemplates: () => json<TemplateInfo[]>("/api/cad/templates"),
+  cadTemplate: (id: string, args: Record<string, unknown>) =>
+    json<TemplateReply>(`/api/cad/templates/${encodeURIComponent(id)}`, { args }),
   verdict: (doc: Doc, samples: number) => json<VerdictResult>("/api/verdict", { ...doc, samples }),
   report: async (doc: Doc, samples: number) => {
     const reply = await request("/api/report", { ...doc, samples });
@@ -103,8 +129,8 @@ export function errorsOf(exc: unknown): ApiError[] {
   return [{ where: "interface", message: String((exc as Error)?.message ?? exc) }];
 }
 
-export function download(name: string, text: string, type: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type }));
+export function download(name: string, content: BlobPart, type: string): void {
+  const url = URL.createObjectURL(new Blob([content], { type }));
   const link = document.createElement("a");
   link.href = url;
   link.download = name;

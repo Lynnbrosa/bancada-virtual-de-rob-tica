@@ -62,13 +62,14 @@ export interface State {
   // structureKey do documento que gerou `check`.
   checkedStructure: string;
   // Aba do centro. Separada de `view`, que toda edicao leva de volta para "edit".
-  tab: "3d" | "eletrica";
+  tab: "3d" | "eletrica" | "oficina";
   // Achados das ligacoes (POST /api/wiring) e a revisao a que pertencem.
   wiring: WiringResult | null;
   wiringRevision: number;
   wiringErrors: ApiError[];
-  // Pontos de fixacao por corpo. Vazio ate a oficina de CAD existir: e ela que
-  // vai preencher (acao "body-points"), com um item por ponto de cada corpo.
+  // Pontos de fixacao por corpo: os que a peca da oficina de cada corpo `solido`
+  // declara. Saem do documento do robo (solidMesh.ts pede ao servidor e a vista 3D
+  // despacha "body-points"), entao valem depois de abrir, desfazer e refazer.
   bodyPoints: Record<string, BodyMountPoint[]>;
   // Encaixes lembrados, por nome de montagem, e a ultima mensagem de encaixe.
   fits: Record<string, FitMemo>;

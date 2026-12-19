@@ -74,7 +74,13 @@ elétrica, as cotas da cena, o cartão de veredito e o modelo 3D local da peça,
 grava `cena-3d-*.png`, `cena-3d-repouso-*.png`, `catalogo-3d-*.png` e
 `eletrica-*.png` (1440 e 1024 de largura, temas claro e escuro). Também abre o
 exemplo `robo_4_rodas_oficina`, confere que o chassi é desenhado com a malha da
-peça da oficina e grava `cena-oficina-*-1440.png`. Os dois arquivos
+peça da oficina e grava `cena-oficina-*-1440.png`. `tests/test_e2e_oficina.py`
+cobre a oficina de peças: o suporte do motor do modelo pronto até o cartão de
+veredito, parâmetro que refaz a peça nas duas cenas, erro de operação, esboço,
+exportação e script com tempo limite; grava `oficina-*.png` e
+`oficina-esboco-*.png`. O primeiro teste dele demora minutos, porque a primeira
+compilação do robô com uma peça em L passa pela decomposição convexa. Os três
+arquivos
 sobem o servidor com `BANCADA_MODELS_DIR` numa pasta vazia, para a vista desenhar
 o mesmo corpo em qualquer máquina.
 
@@ -103,6 +109,18 @@ o mesmo corpo em qualquer máquina.
 - `src/solidMesh.ts`: a malha dos corpos feitos na oficina (`shape: solido`),
   pedida a `POST /api/robot/meshes` quando a forma muda. Enquanto ela não chega,
   a vista desenha a malha da física que vem na cena.
+  A mesma resposta traz os pontos de fixação de cada peça (`mounts`), que viram
+  os pontos de encaixe dos corpos (a ação `body-points` do estado).
+- `src/shop/doc.ts` e `src/shop/store.tsx`: o documento da peça da oficina
+  (operações em ordem, parâmetros, pontos de fixação), as edições sobre ele e o
+  estado da tela da oficina, com desfazer e refazer próprios. A cada edição a
+  peça é refeita por `POST /api/cad/build`; a conta de volume, massa e inércia é
+  do servidor.
+- `src/components/Shop.tsx`, `ShopView.tsx` e `ShopSketch.tsx`: a aba Oficina
+  (abrir modelo pronto, histórico, parâmetros, formulários das operações, massa
+  e inércia, pontos de fixação, exportar, usar no robô), a vista 3D da peça e o
+  esboço 2D em SVG. Peça por script entra só pelo caminho do arquivo na pasta do
+  projeto: a página nunca envia código.
 - `src/components/SceneDress.tsx`: a luz de ambiente, o piso como tapete de
   medida (grade de 10 mm, marcada a cada 100 mm, numerada em mm), a cota do
   ângulo da rampa, o rastro e a cota da distância durante a reprodução.
@@ -121,7 +139,10 @@ expõe `data-cursor-time` (tempo do cursor, em segundos) e `data-chassis-x`
 (posição x do corpo raiz mostrado, em metros). Com `?e2e` na URL, a vista 3D
 publica a câmera em `window.__bancadaView`, para o teste achar na tela um ponto
 do mundo ao arrastar o gizmo e soltar peças, e `window.__bancadaSetBodyPoints`
-entrega pontos de fixação de corpos (a ação `body-points` do estado, que a
-oficina de peças vai usar). O elemento `app` expõe `data-revision`,
+entrega pontos de fixação de corpos à mão (a ação `body-points` do estado; no
+uso normal eles vêm das peças da oficina). A vista da oficina publica
+`window.__bancadaShop`, e o elemento `shop` expõe `data-state`,
+`data-shop-revision` e `data-shop-built` (a revisão da peça e a última que o
+servidor construiu). O elemento `app` expõe `data-revision`,
 `data-checked` e `data-wiring`: a revisão do documento, a última validada e a
 última com as ligações conferidas.
