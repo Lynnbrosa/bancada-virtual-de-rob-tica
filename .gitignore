@@ -17,3 +17,7 @@ firmware/.build/
 
 # Rascunhos da ingestao de datasheets: so entram em parts/ depois de aprovados
 rascunhos/
+
+# Interface web
+node_modules/
+web/test-results/

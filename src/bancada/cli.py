@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from bancada import __version__
+from bancada.copilot.cli import add_parsers as add_copilot_parsers
 from bancada.ingest.cli import add_parsers as add_ingest_parsers
 from bancada.parts import ReviewStatus, load_library
 
@@ -314,6 +315,21 @@ def cmd_firmware_step(args: argparse.Namespace) -> int:
     return 3 if failed else 0
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    try:
+        import uvicorn
+
+        from bancada.server.app import create_app
+    except ImportError:
+        print("a interface web precisa do extra 'web': uv sync --extra web", file=sys.stderr)
+        return 2
+    app = create_app(_parts_dir(args.parts), Path(args.workspace))
+    print(f"bancada em http://127.0.0.1:{args.port}  (Ctrl+C para parar)")
+    # So a propria maquina: o servidor nao tem autenticacao.
+    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bancada")
     parser.add_argument("--version", action="version", version=__version__)
@@ -331,6 +347,13 @@ def build_parser() -> argparse.ArgumentParser:
     list_.set_defaults(func=cmd_parts_list)
 
     add_ingest_parsers(sub, parts_sub)
+    add_copilot_parsers(sub)
+
+    serve = sub.add_parser("serve", help="interface web local (so em 127.0.0.1)")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--parts")
+    serve.add_argument("--workspace", default="examples", help="pasta com os projetos")
+    serve.set_defaults(func=cmd_serve)
 
     scenario = sub.add_parser("scenario", help="cenarios")
     scenario_sub = scenario.add_subparsers(dest="scenario_command", required=True)

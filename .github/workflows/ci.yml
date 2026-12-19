@@ -24,6 +24,27 @@ jobs:
       - run: uv run bancada parts validate tests/fixtures/parts
       - run: uv run bancada parts validate parts
 
+  # Interface web num navegador de verdade: montar o robo, simular, graficos, relatorio.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --extra dev --extra e2e
+      - run: uv run playwright install --with-deps chromium
+      - run: uv run pytest tests/test_e2e.py
+        env:
+          BANCADA_E2E: "1"
+
   # O mesmo codigo de controle compilado para o ESP32-S3 (baixa a cadeia da Espressif).
   esp32:
     runs-on: ubuntu-latest
