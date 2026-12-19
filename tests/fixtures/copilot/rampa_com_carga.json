@@ -1,0 +1,89 @@
+{
+  "understanding": "Um robô de rodas que sobe uma rampa de 25 graus levando 20 kg, o mais rápido possível.",
+  "unsupported": [
+    "filmar o trajeto com câmera"
+  ],
+  "mission": {
+    "name": "rampa com carga",
+    "slope_deg": 25,
+    "payload_kg": 20,
+    "min_max_incline_deg": null,
+    "min_speed_m_s": 0.05,
+    "min_autonomy_min": null,
+    "min_autonomy_distance_m": null,
+    "max_mass_kg": null,
+    "budget_value": null,
+    "budget_currency": null
+  },
+  "objective": "maior_velocidade",
+  "candidates": [
+    {
+      "name": "economico",
+      "idea": "O motor de preço intermediário com roda pequena, para sobrar torque.",
+      "wheels": 4,
+      "driver": "teste.driver-forte",
+      "battery": "teste.bateria-ficticia",
+      "chassis_length": 400,
+      "chassis_width": 160,
+      "chassis_height": 40,
+      "chassis_mass": 1000,
+      "wheel_radius": 30,
+      "wheel_width": 20,
+      "wheel_mass": 50,
+      "wheelbase": 300,
+      "track": 240,
+      "motor": "teste.motor-ficticio"
+    },
+    {
+      "name": "forte-roda-media",
+      "idea": "O motor de maior torque com roda média.",
+      "wheels": 4,
+      "driver": "teste.driver-forte",
+      "battery": "teste.bateria-ficticia",
+      "chassis_length": 400,
+      "chassis_width": 160,
+      "chassis_height": 40,
+      "chassis_mass": 1000,
+      "wheel_radius": 50,
+      "wheel_width": 20,
+      "wheel_mass": 50,
+      "wheelbase": 300,
+      "track": 240,
+      "motor": "teste.motor-forte"
+    },
+    {
+      "name": "rapido-roda-grande",
+      "idea": "O motor mais rápido e mais barato com roda grande.",
+      "wheels": 4,
+      "driver": "teste.driver-forte",
+      "battery": "teste.bateria-ficticia",
+      "chassis_length": 400,
+      "chassis_width": 160,
+      "chassis_height": 40,
+      "chassis_mass": 1000,
+      "wheel_radius": 60,
+      "wheel_width": 20,
+      "wheel_mass": 50,
+      "wheelbase": 300,
+      "track": 240,
+      "motor": "teste.motor-rapido"
+    },
+    {
+      "name": "forte-roda-pequena",
+      "idea": "O motor de maior torque com roda pequena, para sobrar força na rampa.",
+      "wheels": 4,
+      "driver": "teste.driver-forte",
+      "battery": "teste.bateria-ficticia",
+      "chassis_length": 400,
+      "chassis_width": 160,
+      "chassis_height": 40,
+      "chassis_mass": 1000,
+      "wheel_radius": 35,
+      "wheel_width": 20,
+      "wheel_mass": 50,
+      "wheelbase": 300,
+      "track": 240,
+      "motor": "teste.motor-forte"
+    }
+  ]
+}

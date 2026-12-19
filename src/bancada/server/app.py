@@ -1,0 +1,440 @@
+"""Servidor local da interface web (FastAPI).
+
+Tudo o que e fisica acontece aqui: o navegador edita a descricao do robo,
+manda para ca e desenha o que volta. O servidor so escuta em 127.0.0.1, nao
+grava arquivo nenhum e nao fala com sistema externo.
+
+Rotas (todas sob /api):
+    GET  /health, /parts, /projects, /projects/{nome}
+    POST /import            texto YAML ou JSON -> documento
+    POST /export            documento -> texto YAML
+    POST /template/wheeled  cotas -> descricao do robo
+    POST /check             robo + cenario -> erros, cena 3D, lista de materiais
+    POST /verdict           robo + cenario + missao -> vereditos com Monte Carlo
+    POST /report            idem -> relatorio HTML
+    WS   /simulate          robo + cenario -> quadros da simulacao, ao vivo
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+import re
+import threading
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+import numpy as np
+import yaml
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from bancada import __version__
+from bancada.core.quantity import Quantity
+from bancada.design import DesignError, WheeledSpec, wheeled_robot
+from bancada.parts import load_library
+from bancada.parts.schema import PartBase
+from bancada.parts.spec import field_specs
+from bancada.robot.bom import bill_of_materials
+from bancada.robot.compile import CompileError, compile_robot
+from bancada.robot.schema import Mesh, Robot
+from bancada.scenario.schema import Scenario
+from bancada.server import scene as scene_mod
+from bancada.sim.run import StepState, run
+from bancada.verdict.schema import Mission
+
+FRAME_RATE = 60.0  # quadros por segundo de simulacao transmitidos
+MAX_DURATION = 120.0  # s; limite de uma simulacao pedida pela interface
+RAMP_UP_TIME = 1.0  # s; o comando sobe em rampa para nao dar tranco na partida
+PROJECT_FILES = {"robot": "robo.yaml", "scenario": "rampa.yaml", "mission": "missao.yaml"}
+
+
+class _Stopped(Exception):
+    """A interface fechou a ligacao: a simulacao para."""
+
+
+class CheckRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    robot: dict
+    scenario: dict
+
+
+class VerdictRequest(CheckRequest):
+    mission: dict
+    samples: int = Field(default=500, ge=10, le=20000)
+    seed: int = 0
+    # Confere o ponto nominal na simulacao completa (mais lento).
+    simulate: bool = False
+
+
+class TextRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(max_length=2_000_000)
+
+
+class DocumentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document: dict
+
+
+def _errors(exc: ValidationError, what: str) -> list[dict]:
+    return [
+        {
+            "where": ".".join([what, *[str(p) for p in e["loc"]]]),
+            # O pydantic prefixa as mensagens dos validadores proprios.
+            "message": e["msg"].removeprefix("Value error, "),
+        }
+        for e in exc.errors()
+    ]
+
+
+def _fail(errors: list[dict]) -> HTTPException:
+    return HTTPException(status_code=422, detail=errors)
+
+
+def _parse(model: type[BaseModel], data: dict, what: str) -> Any:
+    try:
+        return model.model_validate(data)
+    except ValidationError as exc:
+        raise _fail(_errors(exc, what)) from exc
+
+
+def _no_external_mesh(robot: Robot) -> None:
+    """Malha so entra por caminho relativo dentro da pasta do projeto: a interface
+    nao pode fazer o servidor abrir um arquivo qualquer do disco."""
+    for body in robot.bodies:
+        if isinstance(body.geometry, Mesh):
+            path = Path(body.geometry.file)
+            if path.is_absolute() or ".." in path.parts:
+                raise _fail(
+                    [
+                        {
+                            "where": f"robot.bodies.{body.name}.geometry.file",
+                            "message": "caminho de malha tem que ser relativo à pasta do projeto",
+                        }
+                    ]
+                )
+
+
+def _part_summary(part: PartBase) -> dict:
+    specs = []
+    for spec in field_specs(type(part)):
+        value = getattr(part, spec.name, None)
+        if isinstance(value, Quantity):
+            specs.append(
+                {
+                    "name": spec.name,
+                    "value": value.value,
+                    "unit": value.unit,
+                    "confidence": value.confidence.value,
+                }
+            )
+    offer = min(part.offers, key=lambda o: o.price) if part.offers else None
+    return {
+        "id": part.id,
+        "category": part.category,
+        "manufacturer": part.manufacturer,
+        "model": part.model,
+        "review_status": part.review_status.value,
+        "mass": part.mass.si if part.mass else None,
+        "price": {"value": offer.price, "currency": offer.currency} if offer else None,
+        "specs": specs,
+    }
+
+
+def _bom(robot: Robot, library: dict[str, PartBase]) -> dict:
+    bom = bill_of_materials(robot, library)
+    return {
+        "lines": [
+            {
+                "part": line.part_id,
+                "model": line.model,
+                "quantity": line.quantity,
+                "mass": line.unit_mass,
+                "price": line.offer.price if line.offer else None,
+                "currency": line.offer.currency if line.offer else None,
+            }
+            for line in bom.lines
+        ],
+        "total_mass": bom.total_mass,
+        "cost": bom.cost_by_currency,
+        "unpriced": bom.unpriced,
+    }
+
+
+def _finite(value: float) -> float | None:
+    return round(float(value), 5) if math.isfinite(value) else None
+
+
+def create_app(
+    parts_dir: Path = Path("parts"),
+    workspace: Path = Path("examples"),
+    web_dir: Path | None = None,
+) -> FastAPI:
+    app = FastAPI(
+        title="bancada", version=__version__, docs_url="/api/docs", openapi_url="/api/openapi.json"
+    )
+    workspace = Path(workspace)
+
+    def library() -> dict[str, PartBase]:
+        # Relida a cada pedido: a biblioteca e pequena e muda enquanto se trabalha.
+        report = load_library(Path(parts_dir))
+        if not report.ok:
+            raise HTTPException(
+                status_code=500,
+                detail=[
+                    {"where": str(path), "message": "peça com erro; rode `bancada parts validate`"}
+                    for path, _ in report.errors
+                ],
+            )
+        return report.parts
+
+    def compiled_of(req: CheckRequest, lib: dict[str, PartBase]):
+        robot = _parse(Robot, req.robot, "robot")
+        scenario = _parse(Scenario, req.scenario, "scenario")
+        _no_external_mesh(robot)
+        try:
+            return compile_robot(robot, lib, scenario, base_dir=workspace)
+        except CompileError as exc:
+            raise _fail([{"where": "robot", "message": str(exc)}]) from exc
+        except (ValueError, OSError) as exc:  # malha ilegivel, MuJoCo recusou o modelo
+            raise _fail([{"where": "robot", "message": str(exc)}]) from exc
+
+    @app.get("/api/health")
+    def health() -> dict:
+        return {"name": "bancada", "version": __version__}
+
+    @app.get("/api/parts")
+    def parts() -> list[dict]:
+        return [_part_summary(p) for p in library().values()]
+
+    @app.get("/api/projects")
+    def projects() -> list[str]:
+        if not workspace.is_dir():
+            return []
+        return sorted(p.name for p in workspace.iterdir() if (p / PROJECT_FILES["robot"]).is_file())
+
+    @app.get("/api/projects/{name}")
+    def project(name: str) -> dict:
+        if not re.fullmatch(r"[\w-]+", name) or not (workspace / name).is_dir():
+            raise HTTPException(status_code=404, detail="projeto não encontrado")
+        out = {}
+        for key, filename in PROJECT_FILES.items():
+            path = workspace / name / filename
+            out[key] = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else None
+        return out
+
+    @app.post("/api/import")
+    def import_document(req: TextRequest) -> dict:
+        try:
+            document = yaml.safe_load(req.text)  # JSON e um subconjunto de YAML
+        except yaml.YAMLError as exc:
+            raise _fail([{"where": "arquivo", "message": f"não é YAML nem JSON: {exc}"}]) from exc
+        if not isinstance(document, dict):
+            raise _fail([{"where": "arquivo", "message": "o arquivo não contém um documento"}])
+        return {"document": document}
+
+    @app.post("/api/export", response_class=PlainTextResponse)
+    def export_document(req: DocumentRequest) -> str:
+        return yaml.safe_dump(req.document, sort_keys=False, allow_unicode=True, width=100)
+
+    @app.post("/api/template/wheeled")
+    def template_wheeled(spec: dict) -> dict:
+        parsed = _parse(WheeledSpec, spec, "spec")
+        try:
+            return {"robot": wheeled_robot(parsed, library())}
+        except DesignError as exc:
+            raise _fail([{"where": "spec", "message": str(exc)}]) from exc
+
+    @app.post("/api/check")
+    def check(req: CheckRequest) -> dict:
+        lib = library()
+        compiled = compiled_of(req, lib)
+        return {
+            "scene": scene_mod.scene(compiled, lib),
+            "bom": _bom(compiled.robot, lib),
+            "motors": [m.mount for m in compiled.motors],
+        }
+
+    def assessment_of(req: VerdictRequest):
+        from bancada.verdict import assess
+        from bancada.verdict.crosscheck import simulate_nominal
+
+        lib = library()
+        compiled = compiled_of(req, lib)  # mesmos erros de montagem do /check
+        mission = _parse(Mission, req.mission, "mission")
+        robot, scenario = compiled.robot, compiled.scenario
+        try:
+            result = assess(
+                robot,
+                lib,
+                scenario,
+                mission,
+                samples=req.samples,
+                seed=req.seed,
+                base_dir=workspace,
+            )
+            sim = (
+                simulate_nominal(robot, lib, scenario, mission, base_dir=workspace)
+                if req.simulate
+                else None
+            )
+        except ValueError as exc:
+            raise _fail([{"where": "robot", "message": str(exc)}]) from exc
+        return result, robot, lib, scenario, mission, sim
+
+    @app.post("/api/verdict")
+    def verdict(req: VerdictRequest) -> dict:
+        result, *_ = assessment_of(req)
+        return {
+            "samples": result.samples,
+            "seed": result.seed,
+            "discarded": result.discarded,
+            "verdicts": [json.loads(v.model_dump_json()) for v in result.verdicts],
+        }
+
+    @app.post("/api/report", response_class=HTMLResponse)
+    def report(req: VerdictRequest) -> HTMLResponse:
+        from bancada.report import render
+
+        result, robot, lib, scenario, mission, sim = assessment_of(req)
+        html = render(result, robot, lib, scenario, mission, sim)
+        name = re.sub(r"[^\w-]+", "-", robot.name).strip("-") or "robo"
+        headers = {"Content-Disposition": f'attachment; filename="relatorio-{name}.html"'}
+        return HTMLResponse(html, headers=headers)
+
+    @app.websocket("/api/simulate")
+    async def simulate(ws: WebSocket) -> None:
+        # WebSocket nao passa pela politica de mesma origem do navegador: sem esta
+        # checagem, qualquer pagina aberta poderia mandar o servidor simular.
+        origin = ws.headers.get("origin")
+        if origin and urlparse(origin).netloc != ws.headers.get("host"):
+            await ws.close(code=1008)
+            return
+        await ws.accept()
+        try:
+            message = await ws.receive_json()
+            duration = float(message.get("duration", 5.0))
+            throttle = float(message.get("throttle", 1.0))
+            if not 0 < duration <= MAX_DURATION or not -1 <= throttle <= 1:
+                raise _fail(
+                    [
+                        {
+                            "where": "simulate",
+                            "message": f"duração até {MAX_DURATION:g} s e comando entre -1 e 1",
+                        }
+                    ]
+                )
+            lib = library()
+            compiled = compiled_of(
+                CheckRequest(robot=message["robot"], scenario=message["scenario"]), lib
+            )
+        except HTTPException as exc:
+            await ws.send_json({"type": "error", "errors": exc.detail})
+            await ws.close()
+            return
+        except (KeyError, TypeError, ValueError, ValidationError) as exc:
+            await ws.send_json(
+                {"type": "error", "errors": [{"where": "simulate", "message": str(exc)}]}
+            )
+            await ws.close()
+            return
+        except WebSocketDisconnect:
+            return
+
+        motors = len(compiled.motors)
+        dt = float(compiled.model.opt.timestep)
+        every = max(1, round(1.0 / (FRAME_RATE * dt)))
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue = asyncio.Queue()
+        stop = threading.Event()
+
+        def controller(t: float, omega: np.ndarray) -> np.ndarray:
+            return np.full(motors, throttle * min(t / RAMP_UP_TIME, 1.0))
+
+        def observer(state: StepState, data) -> None:
+            if stop.is_set():
+                raise _Stopped
+            if state.step % every:
+                return
+            frame = {
+                "type": "frame",
+                "t": round(state.time, 5),
+                "poses": scene_mod.poses(data),
+                "bus_voltage": _finite(state.bus_voltage),
+                "battery_current": _finite(state.battery_current),
+                "motor_current": [_finite(v) for v in state.motor_current],
+                "motor_speed": [_finite(v) for v in state.motor_speed],
+                "winding_temperature": [_finite(v) for v in state.winding_temperature],
+                "uphill_velocity": _finite(state.uphill_velocity),
+            }
+            loop.call_soon_threadsafe(queue.put_nowait, frame)
+
+        def work() -> None:
+            try:
+                trace = run(compiled, controller, duration, observer=observer)
+                end = {
+                    "type": "end",
+                    "flags": trace.flags,
+                    "notes": trace.notes,
+                    "summary": {
+                        "distance": _finite(
+                            float((trace.position[-1] - trace.position[0]) @ compiled.uphill)
+                        ),
+                        "final_speed": _finite(trace.uphill_velocity[-1]),
+                        "min_bus_voltage": _finite(trace.bus_voltage.min()),
+                        "peak_battery_current": _finite(trace.battery_current.max()),
+                        "upright": bool(trace.up_alignment.min() > 0.5),
+                    },
+                }
+            except _Stopped:
+                end = None
+            except Exception as exc:  # o erro vai para a interface, nao some no thread
+                end = {"type": "error", "errors": [{"where": "simulate", "message": str(exc)}]}
+            loop.call_soon_threadsafe(queue.put_nowait, end)
+
+        worker = asyncio.create_task(asyncio.to_thread(work))
+        try:
+            await ws.send_json(
+                {
+                    "type": "start",
+                    "scene": scene_mod.scene(compiled, lib),
+                    "motors": [m.mount for m in compiled.motors],
+                    "duration": duration,
+                    "frame_period": every * dt,
+                    "ambient_temperature": compiled.scenario.ambient_temperature,
+                }
+            )
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                await ws.send_json(item)
+                if item["type"] != "frame":
+                    break
+            await ws.close()
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            stop.set()
+            await worker
+
+    if web_dir is None:
+        web_dir = Path(__file__).resolve().parents[3] / "web" / "dist"
+    if Path(web_dir).is_dir():
+        app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")
+    else:
+
+        @app.get("/", response_class=PlainTextResponse)
+        def no_interface() -> str:
+            return (
+                "A interface web ainda não foi compilada. Na pasta web/, rode "
+                "`npm install` e `npm run build`, e reinicie o servidor.\n"
+                "A API está em /api (documentação em /api/docs)."
+            )
+
+    return app

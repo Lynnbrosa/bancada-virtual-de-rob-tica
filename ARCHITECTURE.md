@@ -2,7 +2,7 @@
 
 Bancada virtual de robótica. Nome do pacote: `bancada`.
 
-Estado deste documento: Fase 0 aprovada em 2026-12-18, com as decisões D1 a D6 registradas na seção 12. Fase 1 aprovada (seção 15, PR 1 aberto para `main`). Fase 2 aprovada (seção 16, PR 2 aberto para `main`). Fase 3 aprovada (seção 17; o ensaio na placa real segue pendente). Fase 4 construída e aguardando revisão (seção 18).
+Estado deste documento: Fase 0 aprovada em 2026-12-18, com as decisões D1 a D6 registradas na seção 12. Fase 1 aprovada (seção 15, PR 1 aberto para `main`). Fase 2 aprovada (seção 16, PR 2 aberto para `main`). Fase 3 aprovada (seção 17; o ensaio na placa real segue pendente). Fase 4 construída e aguardando revisão (seção 18; PR 4 aberto, CI verde). Fases 5 e 6 construídas e aguardando revisão (seções 19 e 20).
 Pesquisa feita em 2026-12-18. Versões e licenças abaixo foram lidas nessa data nas páginas indicadas; o que não foi confirmado em fonte primária está marcado como "não verificado".
 
 ## 1. A regra que segura tudo
@@ -595,3 +595,114 @@ Curva digitalizada entra sempre como `estimado`, nunca `datasheet`, com a incert
 - **Limite de 32 MB e 600 páginas por PDF.** Acima disso a ingestão recusa; não corta.
 - **As três peças reais da Fase 1 não foram conferidas contra os PDFs** com `parts review --pdf`: os datasheets não foram baixados. Várias grandezas delas ainda estão sem página citada, o que a revisão aponta.
 - **"Milhares de peças"** é meta, não estado: a biblioteca real tem 3 peças, nenhuma aprovada.
+
+## 19. Fase 5: interface web com editor 3D
+
+Estado: construída, aguardando sua revisão. O critério da seção 13 passa em teste automatizado: `tests/test_e2e.py` abre a página num Chromium de verdade, monta o robô de rodas pelo formulário com as três peças reais, acrescenta e remove uma peça, simula 2 s, confere os gráficos e que mover o cursor do tempo muda o gráfico e a pose mostrada, roda os vereditos e baixa o relatório. São 6 testes, que rodam com `BANCADA_E2E=1` e a página compilada; sem isso ficam pulados. O CI ganhou o job `e2e`, que ainda não rodou no GitHub.
+
+### Divisão
+
+- **Servidor** (`server/`, FastAPI): não tem física própria. Valida o documento, compila, simula numa thread e transmite. Um teste compara os quadros transmitidos com uma simulação direta.
+- **Página** (`web/`, Vite, React, TypeScript, three.js por react-three-fiber): edita o documento do robô, manda para o servidor e desenha o que volta. Nenhuma conta física no navegador. Gráficos em SVG próprio, sem biblioteca.
+- **Gerador** (`design/wheeled.py`): de poucas cotas para o robô completo. É o "novo robô de rodas" do editor e o espaço de busca da Fase 6.
+
+### API
+
+| Rota | O que faz |
+|---|---|
+| `GET /api/parts`, `/api/projects`, `/api/projects/{nome}` | biblioteca e projetos da pasta de trabalho |
+| `POST /api/import`, `/api/export` | texto YAML ou JSON para documento e de volta |
+| `POST /api/template/wheeled` | robô a partir das cotas |
+| `POST /api/check` | valida e devolve a cena 3D, a lista de materiais e os motores |
+| `POST /api/verdict`, `/api/report` | os mesmos vereditos e o mesmo relatório HTML da linha de comando |
+| `WS /api/simulate` | `start` com a cena, `frame` a 60 por segundo simulado (poses, tensão, correntes, velocidades, temperatura), `end` com resumo, avisos e notas |
+
+Erros de validação voltam como lista de `{where, message}`. A simulação para quando o navegador fecha a ligação.
+
+### O que a página faz
+
+Abrir um exemplo, criar pelo formulário, importar e baixar YAML; vista 3D com seleção, arrastar corpo ou montagem pelo gizmo e arrastar peça da paleta para um corpo (com caminho por botão); árvore de corpos, juntas, montagens e fios; validação a cada mudança, mantendo a última cena válida esmaecida; simulação ao vivo com linha do tempo; seis gráficos com cursor único ligado à vista 3D; editor de missão, vereditos e relatório; comparação de projetos lado a lado; desfazer e refazer.
+
+### Colaboração
+
+Não foi construída. O que ficou pronto para ela: toda edição é uma operação sobre uma entidade nomeada (`set`, `add`, `remove`, `rename`, `load`), aplicada por um redutor puro (`web/src/state/ops.ts`), e desfazer e refazer saem do registro de operações. São essas operações que uma camada CRDT (Yjs no navegador, pycrdt no servidor) replicaria. Os fios ainda são endereçados por índice e precisariam de id estável.
+
+### Segurança
+
+O servidor escuta só em 127.0.0.1 e não tem autenticação. Não grava arquivo nenhum: abrir e salvar passam pelo navegador. O WebSocket recusa páginas de outra origem. Malha só por caminho relativo, sem `..`. A página não faz pedido a nenhum outro servidor (cada teste confere).
+
+### Limites
+
+- **Visto só em Chromium sem placa de vídeo** (WebGL por software), em 1440 e 1024 px. Não foi olhado em outro navegador nem em celular.
+- **Nunca exercitado**: corpos de malha, robô de 6 rodas pela página, comando negativo, gráfico de temperatura com dados reais (o motor real não tem dados térmicos), custo em mais de uma moeda, atalhos de teclado de desfazer.
+- **Arrastar um corpo move só ele**: montagens e corpos filhos ficam onde estavam.
+- **Montagem nova só pela paleta**; a árvore não tem botão para isso.
+- **Depois de uma edição a simulação anterior continua na tela**, marcada como de versão anterior.
+- **Só o robô de rodas tem formulário.** Outros robôs entram por arquivo.
+- **Sem tela para o copiloto, o otimizador, a ingestão e o firmware.**
+- **A página é um arquivo JavaScript só, de 1,3 MB** (353 kB comprimido).
+- **Compilar a página exige Node**; `web/dist` não vai para o repositório.
+
+## 20. Fase 6: copiloto e design generativo
+
+Estado: construída, aguardando sua revisão. **O critério da seção 13 não fecha inteiro**: duas das três partes passam em teste; a terceira (lote na GPU) não foi construída.
+
+| Parte do critério | Situação |
+|---|---|
+| Com a resposta do Claude gravada, um pedido gera de 3 a 10 candidatos que usam só ids da biblioteca e todos validam | passa em teste (`tests/test_copilot.py`), sem rede |
+| Num problema com ótimo conhecido (motor e diâmetro de roda para uma rampa), o otimizador chega ao ótimo | passa em teste (`tests/test_optimize.py`): mesmo motor e mesma velocidade da varredura exaustiva, e raio dentro de 15% da fórmula fechada |
+| O resultado em lote confere com a referência em CPU | **não atendido**: a avaliação em lote na GPU (MuJoCo Warp, D1) não foi construída. Toda avaliação roda em série na CPU |
+
+A chamada à API do Claude nunca rodou de verdade: não há credencial neste PC. Os testes cobrem o pedido (contra a assinatura do SDK instalado), a conferência da resposta e os erros.
+
+### O que a busca avalia
+
+Um candidato é um conjunto de genes sobre o gerador de robô de rodas (`design/wheeled.py`): escolhas (ids de motor, driver e bateria) e cotas contínuas (raio da roda, distância entre eixos, bitola, dimensões e massas do chassi e das rodas). Avaliar um candidato é gerar o robô e rodar as mesmas contas dos vereditos (`verdict/metrics.py`), cerca de 20 ms por candidato. Essas contas são os modelos analíticos de regime, conferidos contra a simulação desde a Fase 2; o vencedor do problema de teste é conferido de novo na simulação completa, com diferença abaixo de 5%.
+
+Restrições: todo teste que a missão exige tem que passar. Objetivo: um só, escolhido pelo nome (`menor_custo`, `menor_massa`, `maior_velocidade`, `maior_autonomia`, `maior_inclinacao`, `maior_folga`). Um candidato que não passa nunca ganha de um que passa; entre os que não passam, ganha o que falta menos. Custo só entra como objetivo quando todas as peças têm preço e na mesma moeda.
+
+### Os dois métodos (`optimize/search.py`)
+
+- `grid`: varredura exaustiva das escolhas vezes uma grade regular das cotas. É a referência dos testes.
+- `evolve`: algoritmo evolutivo (mu + lambda) com cruzamento uniforme, mutação que encolhe ao longo das gerações e torneio de dois, seguido de ajuste fino das cotas do melhor por busca em padrão (Hooke e Jeeves). Mesma semente, mesmo resultado.
+
+Não há otimização bayesiana. O evolutivo foi o escolhido porque lida direto com a mistura de escolhas discretas e cotas contínuas e porque cada avaliação é barata.
+
+### O problema de ótimo conhecido
+
+Motor DC a tensão constante: `w = w0 (1 - T / Ts)`. Com `n` motores dividindo a força `F = m g sen(theta)`, cada um leva `T = F r / n`, então `v(r) = w0 r (1 - F r / (n Ts))`. A velocidade é máxima em `r* = n Ts / (2 F)`, onde vale `w0 n Ts / (4 F)`: ganha o motor de maior produto `w0 Ts`. O modelo completo tem ainda a queda de tensão da bateria e do driver e o atrito do motor, que deslocam o ótimo um pouco para baixo; por isso o teste compara com a fórmula com folga (15%) e com a varredura exaustiva de 1 mm de passo sem folga.
+
+O mesmo teste mostra o efeito de um requisito: com objetivo de menor custo, o motor mais barato não sobe a rampa com a carga e nunca ganha; entre os que sobem, a velocidade mínima pedida decide.
+
+### Copiloto (`copilot/`)
+
+1. **O Claude propõe, a bancada calcula.** O modelo recebe o pedido e o catálogo (os números dos arquivos de peça) e devolve, em saída estruturada: o que entendeu, os requisitos da missão (só o que o pedido diz; o resto fica nulo), o objetivo, o que a bancada não sabe avaliar e de 3 a 10 candidatos (ids de peça e cotas). O prompt proíbe números de desempenho. Os ids são restritos, no próprio schema, aos da biblioteca.
+2. **A proposta é conferida** (`parse_proposal`): quantidade de candidatos, nomes, ids existentes e da categoria certa, cotas positivas. Um id fora da biblioteca recusa a proposta inteira.
+3. **Cada candidato vira um robô.** O que não fecha geometricamente fica na comparação, com o motivo, e não é avaliado.
+4. **Refinamento opcional**: o otimizador ajusta raio da roda, distância entre eixos e bitola em torno do proposto (40%, 25% e 25%). Só fica se for melhor; o que mudou é listado. Peças não mudam nessa etapa.
+5. **Vereditos com Monte Carlo** para todos, e conferência do ponto nominal na simulação completa (desligável).
+6. **Explicação montada pelo código**, só com números dos vereditos do próprio candidato. A frase do modelo sobre cada candidato aparece à parte, rotulada como proposta.
+
+Chamada direta pelo SDK da Anthropic, sem framework de agente: modelo `claude-opus-5-5` (troca por `BANCADA_COPILOT_MODEL`), pensamento adaptativo, esforço alto, streaming. A troca de modelo em recusa segue a mesma regra da ingestão (`BANCADA_COPILOT_FALLBACK=off` desliga). `--save-answer` grava a resposta para repetir o pedido sem chamar a API; `--recorded` a lê.
+
+### Comandos
+
+```
+bancada copilot "um robô que sobe 15 graus com 500 g" --scenario examples/robo_4_rodas/rampa.yaml --out out/copiloto
+bancada copilot "..." --scenario ... --recorded examples/copiloto/rampa_15_graus.json
+bancada design optimize --spec examples/copiloto/cotas.yaml --scenario examples/robo_4_rodas/rampa.yaml \
+    --mission examples/robo_4_rodas/missao.yaml --objective maior_velocidade --range "wheel_radius=30 mm:70 mm"
+```
+
+`examples/copiloto/rampa_15_graus.json` é uma proposta escrita à mão com as peças reais, para experimentar sem credencial; o próprio arquivo diz que não veio do Claude.
+
+### Limites
+
+- **Só robô de 4 rodas em plano ou rampa.** É o único arquétipo que tem gerador e modelos analíticos. Os vereditos supõem dois eixos: um robô de 6 rodas compila e simula, mas não recebe veredito, e o copiloto o recusa. Braço, garra, esteira, pernas, cano, lama e água vão para a lista do que não é avaliado, que aparece no resultado.
+- **Sem GPU.** A busca não usa simulação em lote. Para este arquétipo não faz falta (uma busca inteira leva segundos), mas é o que vai limitar buscas que precisem da simulação completa (terreno irregular, aprendizado por reforço, Fase 7).
+- **A biblioteca real tem uma peça por categoria.** Com ela o copiloto só pode variar cotas. A escolha entre peças é exercitada com peças fictícias nos testes.
+- **Posição da bateria não é variável de busca**: o gerador a põe no centro do chassi.
+- **A carga é posta no centro do tampo do chassi** de cada candidato; o resultado avisa.
+- **O pedido e o catálogo de peças vão para a API da Anthropic**, sem passar pelo `BANCADA_DRY_RUN` (tratado como leitura, como na ingestão; a decisão é sua).
+- **Requisitos saem do texto do pedido pela leitura do modelo.** Confira a linha "entendido" e a missão gravada antes de confiar no resultado.
+- **A interface web não tem tela do copiloto nem do otimizador.** Os candidatos gravados em `--out` abrem no editor pelo botão de importar.

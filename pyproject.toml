@@ -17,10 +17,13 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "anthropic>=1.0",
+    "fastapi>=0.115",
+    "httpx>=0.27",
     "pdfplumber>=0.11",
     "pytest>=8",
     "reportlab>=4",
     "ruff>=0.6",
+    "uvicorn[standard]>=0.30",
     "ziglang>=0.15",
 ]
 # Compilador C++ para o firmware em simulacao (software in the loop).
@@ -30,6 +33,13 @@ hil = ["pyserial>=3.5"]
 ingest = [
     "anthropic>=1.0",
     "pdfplumber>=0.11",
+]
+web = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+]
+e2e = [
+    "playwright>=1.47",
 ]
 
 [project.scripts]
@@ -48,6 +58,7 @@ addopts = "-q"
 markers = [
     "hil: precisa de um ESP32 conectado (BANCADA_HIL_PORT)",
     "esp32: compila para o ESP32-S3 (BANCADA_ESP32_BUILD=1)",
+    "e2e: interface web no navegador (BANCADA_E2E=1, web/dist compilado, extra e2e)",
 ]
 
 [tool.ruff]

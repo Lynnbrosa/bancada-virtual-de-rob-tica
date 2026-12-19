@@ -1,0 +1,71 @@
+{
+  "served_by": "escrita à mão como exemplo (não veio do Claude)",
+  "understanding": "Um robô de 4 rodas que sobe uma rampa de 15 graus levando 500 g, com pelo menos 20 minutos de autonomia, o mais leve possível.",
+  "unsupported": [],
+  "mission": {
+    "name": "rampa de 15 graus com 500 g",
+    "slope_deg": 15,
+    "payload_kg": 0.5,
+    "min_max_incline_deg": 20,
+    "min_speed_m_s": 0.5,
+    "min_autonomy_min": 20,
+    "min_autonomy_distance_m": null,
+    "max_mass_kg": 2.5,
+    "budget_value": null,
+    "budget_currency": null
+  },
+  "objective": "menor_massa",
+  "candidates": [
+    {
+      "name": "compacto",
+      "idea": "Chassi curto e leve com rodas pequenas.",
+      "wheels": 4,
+      "motor": "pololu.37d-12v-50-1-encoder",
+      "driver": "pololu.dual-vnh5019-shield",
+      "battery": "generico.lipo-3s-2200mah-30c",
+      "chassis_length": 220,
+      "chassis_width": 160,
+      "chassis_height": 40,
+      "chassis_mass": 450,
+      "wheel_radius": 35,
+      "wheel_width": 10,
+      "wheel_mass": 30,
+      "wheelbase": 150,
+      "track": 220
+    },
+    {
+      "name": "referencia",
+      "idea": "As cotas do exemplo robo_4_rodas.",
+      "wheels": 4,
+      "motor": "pololu.37d-12v-50-1-encoder",
+      "driver": "pololu.dual-vnh5019-shield",
+      "battery": "generico.lipo-3s-2200mah-30c",
+      "chassis_length": 250,
+      "chassis_width": 160,
+      "chassis_height": 40,
+      "chassis_mass": 600,
+      "wheel_radius": 45,
+      "wheel_width": 10,
+      "wheel_mass": 30,
+      "wheelbase": 180,
+      "track": 220
+    },
+    {
+      "name": "roda-grande",
+      "idea": "Rodas maiores e eixos mais afastados, para mais velocidade e estabilidade.",
+      "wheels": 4,
+      "motor": "pololu.37d-12v-50-1-encoder",
+      "driver": "pololu.dual-vnh5019-shield",
+      "battery": "generico.lipo-3s-2200mah-30c",
+      "chassis_length": 300,
+      "chassis_width": 160,
+      "chassis_height": 40,
+      "chassis_mass": 750,
+      "wheel_radius": 60,
+      "wheel_width": 10,
+      "wheel_mass": 50,
+      "wheelbase": 230,
+      "track": 240
+    }
+  ]
+}
