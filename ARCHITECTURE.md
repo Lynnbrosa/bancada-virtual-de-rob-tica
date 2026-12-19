@@ -2,7 +2,7 @@
 
 Bancada virtual de robótica. Nome do pacote: `bancada`.
 
-Estado deste documento: Fase 0 aprovada em 2026-12-18, com as decisões D1 a D6 registradas na seção 12. Fase 1 construída e aguardando revisão (seção 15).
+Estado deste documento: Fase 0 aprovada em 2026-12-18, com as decisões D1 a D6 registradas na seção 12. Fase 1 aprovada (seção 15, PR 1 aberto para `main`). Fase 2 construída e aguardando revisão (seção 16).
 Pesquisa feita em 2026-12-18. Versões e licenças abaixo foram lidas nessa data nas páginas indicadas; o que não foi confirmado em fonte primária está marcado como "não verificado".
 
 ## 1. A regra que segura tudo
@@ -401,6 +401,56 @@ O pino de leitura de corrente do VNH5019 continua ligado como redundância gross
 
 ### Pendências que dependem de você
 
-- **Atrito:** ensaio de plano inclinado com 5 repetições. Para registrar: `uv run bancada scenario set-friction examples/robo_4_rodas/rampa.yaml 34.5 35.1 33.8 34.9 35.3` (um ângulo de escorregamento por repetição, em graus). O comando grava a média das tangentes, o desvio padrão como tolerância, a confiança `medido` e o método na fonte.
+- **Atrito:** ensaio de plano inclinado com 5 repetições. Para registrar: `uv run bancada scenario set-friction examples/robo_4_rodas/rampa.yaml 34.5 35.1 33.8 34.9 35.3` (um ângulo de escorregamento por repetição, em graus). O comando grava a média das tangentes, dois desvios padrão das repetições como tolerância (faixa de cerca de 95%), a confiança `medido` e o método na fonte.
 - **Roda:** aguardando a escolha da roda real; o exemplo usa cotas de projeto.
 - **Peças:** aprovar os três arquivos em `parts/` (hoje `nao_revisado`).
+
+## 16. Fase 2: vereditos e relatório
+
+Estado: construída, aguardando sua revisão. O critério da seção 13 passa em teste automatizado, com uma ressalva que está logo abaixo.
+
+### O que existe
+
+- `bancada verdict <robô> <cenário> <missão>` avalia o projeto contra uma missão e grava um relatório HTML de arquivo único (e, com `--json`, os vereditos para outros programas).
+- A **missão** (`verdict/schema.py`, exemplo em `examples/robo_4_rodas/missao.yaml`) traz as exigências de quem projeta: inclinação de trabalho, carga útil, inclinação mínima a vencer, velocidade, autonomia, orçamento e peso máximo. Não são números físicos e não carregam fonte. Requisito ausente = o teste mostra a capacidade, sem veredito.
+- Cada **veredito** traz: passa, margem baixa ou não passa; capacidade e exigência; margem; faixa de 90% do Monte Carlo; fração das amostras em que passa; pior confiança entre os parâmetros que movem a margem; os parâmetros que mais movem a margem, com o efeito de 1% e a parte da incerteza que cada um explica; a peça gargalo; e sugestões de troca recalculadas.
+
+### Ressalva: 13 dos 17 testes dão veredito
+
+O módulo 9 pede locomoção, estabilidade, manipulação, energia, térmico, elétrico, estrutural, custo e peso. Quatro testes saem como "sem veredito", cada um dizendo por quê, em vez de mostrar um número que não dá para validar:
+
+| Teste | Por que não há veredito | Quando entra |
+|---|---|---|
+| Manipulação | O robô de rodas não tem garra nem braço | Com o exemplo do braço |
+| Temperatura do enrolamento | A Pololu não publica dados térmicos do motor | Quando forem medidos (o modelo já existe e é testado) |
+| Brownout do microcontrolador | O robô ainda não descreve microcontrolador nem regulador | Fase 3 |
+| Tensão nas peças | Depende de elementos finitos | Fase 8 |
+
+Os outros 13: inclinação máxima, velocidade com carga, patinagem, tombamento, autonomia em tempo e em distância, motor em carga contínua, driver em corrente contínua, pico de corrente na bateria, pico de corrente no driver, subtensão do driver, custo e peso.
+
+### Como o número sai
+
+- **Monte Carlo sobre os modelos analíticos de regime** (`analytic/`), não sobre a simulação completa: uma avaliação do projeto leva 4 ms, uma simulação leva cerca de 1 s. Para isso valer, cada modelo analítico é conferido contra a simulação acoplada nos testes (`tests/test_vehicle_models.py`): velocidade, corrente e tensão em regime dentro de 1%, o eixo que patina e onde, o travamento contra o solucionador do barramento. E o relatório roda o ponto nominal na simulação e mostra os dois lado a lado.
+- **Sorteio** (`verdict/sampling.py`): cada `tol_rel` é lido como a faixa de 95% de uma lognormal com mediana no valor nominal. Lognormal porque há tolerâncias grandes (a resistência do driver vai do típico ao dobro) e uma normal sortearia valores negativos. Sem tolerância declarada vale o padrão por confiança da seção 11.
+- **`tol_rel: 0` significa exato** e tira o parâmetro do sorteio: condição de ensaio (tensão nominal do motor), limite de especificação (tensão mínima do driver), valor de rótulo. As peças reais foram marcadas assim.
+- **Simplificações declaradas:** as quatro unidades de um mesmo motor variam juntas (a tolerância é tratada como incerteza do modelo da peça, o lado conservador); os parâmetros são independentes entre si; massas e cotas da estrutura são de projeto e não são sorteadas; temperaturas e curvas tabeladas não são sorteadas.
+- **Status:** não passa se a margem nominal é negativa; margem baixa se a folga é menor que 20% ou se mais de 5% das amostras não passam. O limiar de 20% é convenção do projeto (`LOW_MARGIN` em `verdict/run.py`).
+- **O que move a margem:** elasticidade por diferença finita (1% a mais em cada parâmetro, um por vez). A peça gargalo é a dona do parâmetro de maior elasticidade, se ela passar de 0,2; quando o que manda é o atrito do cenário, não há peça gargalo e o relatório diz isso.
+- **Sugestão de troca:** para teste que não passa ou tem margem baixa, cada peça da biblioteca da mesma categoria é posta no lugar do gargalo e o projeto inteiro é recalculado. Só aparece o que melhora a margem, com a diferença de custo e a lista dos outros testes que passariam a não passar. O encaixe mecânico não é conferido.
+
+### O que os vereditos do robô exemplo dizem
+
+Com a missão de exemplo (rampa de 15°, 500 g de carga, valores a trocar pelos seus), os 13 testes passam. O que vale registrar:
+
+- **A menor folga é o custo** (+24% sobre um orçamento de exemplo de 400 USD), seguida do peso e da subtensão do driver no pior caso.
+- **Inclinação máxima e patinagem dependem só do atrito estimado.** O atrito explica toda a incerteza dos dois testes. É o mesmo recado da Fase 1, agora com número: a faixa de 90% da inclinação máxima vai de +47% a +104% de margem só por causa dele.
+- **O robô está superdimensionado em potência.** O motor trabalha a 7% do torque contínuo recomendado e o driver a 2% da corrente contínua. Há espaço para motor e driver menores e mais baratos, mas a biblioteca ainda não tem alternativas para a bancada sugerir.
+
+### Limites desta fase
+
+- Sem resistência ao rolamento e sem o consumo dos eletrônicos fixos. Em piso plano a única carga modelada é o atrito interno do motor, e a autonomia sai otimista; o relatório avisa.
+- A autonomia supõe subida contínua com comando máximo. Perfis de missão (trechos, paradas) não existem ainda.
+- A tensão em aberto da bateria cai em linha reta da carga completa ao corte, porque a peça não tem curva de descarga.
+- No tombamento, só a direção de frente para a subida foi conferida na simulação; de lado e de frente para a descida são a mesma estática, sem simulação.
+- A biblioteca tem uma peça por categoria, então nenhuma sugestão de troca aparece com peças reais. O mecanismo é testado com peças fictícias, inclusive com a simulação confirmando o ganho anunciado.
+- O cenário aceita o atrito medido pelo comando da seção 15; a convenção de `tol_rel` (faixa de 95%) passou a valer também ali: o comando grava dois desvios padrão das repetições.

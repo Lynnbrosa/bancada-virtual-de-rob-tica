@@ -18,7 +18,10 @@ def friction_from_slip_angles(angles_deg: list[float]) -> tuple[float, float]:
     Um corpo num plano inclinado comeca a escorregar quando tan(angulo) = mu
     (equilibrio entre m*g*sen e mu*m*g*cos; Halliday, Resnick e Walker,
     "Fundamentos de Fisica", cap. 6). Devolve (media, tolerancia relativa), onde
-    a tolerancia e o desvio padrao amostral das repeticoes dividido pela media.
+    a tolerancia e dois desvios padrao amostrais das repeticoes divididos pela
+    media (faixa de cerca de 95%, a convencao de tol_rel). Usa o desvio das
+    repeticoes, e nao o erro da media, porque o que interessa ao robo e quanto o
+    atrito varia de uma tentativa para outra.
     """
     if len(angles_deg) < 2:
         raise ValueError("informe pelo menos duas repeticoes para haver desvio padrao")
@@ -26,7 +29,7 @@ def friction_from_slip_angles(angles_deg: list[float]) -> tuple[float, float]:
         raise ValueError("angulos de escorregamento tem que estar entre 0 e 90 graus")
     values = [math.tan(math.radians(a)) for a in angles_deg]
     mean = statistics.fmean(values)
-    return mean, statistics.stdev(values) / mean
+    return mean, 2 * statistics.stdev(values) / mean
 
 
 def record_friction(

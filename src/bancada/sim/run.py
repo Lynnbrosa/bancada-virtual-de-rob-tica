@@ -96,14 +96,14 @@ def run(
 
     notes = []
     if battery.voc_model != "curva":
-        notes.append(f"tensao em aberto da bateria pelo modelo '{battery.voc_model}' (sem curva)")
+        notes.append(f"tensão em aberto da bateria pelo modelo '{battery.voc_model}' (sem curva)")
     if any(m.part.rotor_inertia is None for m in compiled.motors):
         notes.append(
-            "motor sem inercia do rotor: usado o valor padrao de regularizacao; resultados "
-            "de regime nao dependem dele, mas aceleracao e tempo de resposta nao sao validos"
+            "motor sem inércia do rotor: usado o valor padrão de regularização; resultados "
+            "de regime não dependem dele, mas aceleração e tempo de resposta não são válidos"
         )
     if any(node is None for node in nodes):
-        notes.append("motor sem dados termicos: aquecimento do enrolamento nao simulado")
+        notes.append("motor sem dados térmicos: aquecimento do enrolamento não simulado")
 
     root_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, compiled.root_body)
     normal = compiled.world_rotation @ np.array([0.0, 0.0, 1.0])

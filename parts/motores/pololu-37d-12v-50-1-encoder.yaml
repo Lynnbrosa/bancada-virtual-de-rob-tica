@@ -13,6 +13,7 @@ nominal_voltage:
   unit: V
   source: {url: "https://www.pololu.com/file/0J1736/pololu-37d-metal-gearmotors-rev-1-2.pdf", page: 1}
   confidence: datasheet
+  tol_rel: 0  # condicao de ensaio do datasheet, nao e grandeza incerta
 no_load_speed:
   value: 200
   unit: rpm
@@ -67,6 +68,14 @@ mass:
   source: {url: "https://www.pololu.com/product/4753/specs"}
   confidence: datasheet
   tol_rel: 0.08
+max_continuous_torque:
+  value: 100
+  unit: kgf*mm
+  source:
+    url: "https://www.pololu.com/file/0J1736/pololu-37d-metal-gearmotors-rev-1-2.pdf"
+    page: 1
+    note: "nota 2: carga continua recomendada de ate 100 kg.mm"
+  confidence: datasheet
 # Nao publicados pela Pololu: resistencia terminal, indutancia, inercia do rotor
 # e qualquer dado termico. Ficam ausentes ate serem medidos.
 offers:

@@ -14,11 +14,13 @@ supply_voltage_min:
   unit: V
   source: {url: "https://www.pololu.com/product/2507/specs"}
   confidence: datasheet
+  tol_rel: 0  # limite de especificacao, nao e grandeza incerta
 supply_voltage_max:
   value: 24
   unit: V
   source: {url: "https://www.pololu.com/product/2507/specs"}
   confidence: datasheet
+  tol_rel: 0  # limite de especificacao, nao e grandeza incerta
 continuous_current:
   value: 12
   unit: A
@@ -33,6 +35,7 @@ peak_current:
   unit: A
   source: {url: "https://www.st.com/resource/en/datasheet/vnh5019a-e.pdf", page: 12}
   confidence: datasheet
+  tol_rel: 0  # minimo garantido do limite de corrente (ILIM_H), tratado como exato
 on_resistance:
   # Caminho completo da ponte: lado alto 12,0 mohm + lado baixo 6,0 mohm, tipicos
   # a 25 degC. Maximos de -40 a 150 degC: 26,5 + 11,5 = 38 mohm. Nao inclui

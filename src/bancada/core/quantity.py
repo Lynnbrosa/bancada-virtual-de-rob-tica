@@ -44,9 +44,10 @@ class Quantity(BaseModel):
     unit: str
     source: Source
     confidence: Confidence
-    # Tolerancia relativa (0.1 = +-10%). Alimenta o Monte Carlo dos vereditos.
-    # Sem tolerancia declarada, o Monte Carlo usa o default por confianca
-    # documentado em ARCHITECTURE.md, e o relatorio diz que usou o default.
+    # Tolerancia relativa (0.1 = +-10%): a faixa em que se espera o valor verdadeiro
+    # com cerca de 95% de confianca. O Monte Carlo dos vereditos a le como dois
+    # desvios padrao. Sem tolerancia declarada, usa o padrao por confianca
+    # (verdict/sampling.py), e o relatorio diz que usou o padrao.
     tol_rel: float | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")

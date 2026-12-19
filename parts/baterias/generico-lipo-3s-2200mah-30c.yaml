@@ -15,6 +15,7 @@ nominal_voltage:
     url: "https://www.grepow.com/blog/what-is-the-voltage-of-a-lipo-battery.html"
     note: "3 celulas x 3,7 V nominais"
   confidence: datasheet
+  tol_rel: 0  # valor de rotulo, nao e grandeza incerta
 full_charge_voltage:
   value: 12.6
   unit: V
@@ -22,6 +23,7 @@ full_charge_voltage:
     url: "https://www.grepow.com/blog/what-is-the-voltage-of-a-lipo-battery.html"
     note: "3 celulas x 4,2 V"
   confidence: datasheet
+  tol_rel: 0.01  # estimativa da tolerancia de carregador (4,20 V por celula); sem fonte
 cutoff_voltage:
   value: 9.0
   unit: V
@@ -30,6 +32,7 @@ cutoff_voltage:
     page: 11
     note: "3 celulas x 3,0 V, piso de descarga do manual de seguranca Grepow/Gens ace"
   confidence: datasheet
+  tol_rel: 0  # limite adotado, nao e grandeza incerta
 capacity:
   value: 2200
   unit: mA*h

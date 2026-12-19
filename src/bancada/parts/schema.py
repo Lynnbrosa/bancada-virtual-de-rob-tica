@@ -110,6 +110,9 @@ class DCGearMotor(PartBase):
     # resultados de regime. Ausente, a simulacao usa um valor padrao de
     # regularizacao (robot/compile.py) e marca os transitorios como nao validos.
     rotor_inertia: Inertia | None = None
+    # Torque maximo em carga continua, quando o fabricante informa. E o limite
+    # termico pratico do motor na falta de dados termicos.
+    max_continuous_torque: Torque | None = None
     # Modelo termico de um no (enrolamento para o ambiente). Sem os dois valores,
     # o termico do motor nao e simulado e o relatorio diz isso.
     thermal_resistance_winding_ambient: ThermalResistance | None = None

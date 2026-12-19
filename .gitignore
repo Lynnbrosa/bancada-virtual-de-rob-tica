@@ -8,3 +8,7 @@ build/
 *.egg-info/
 .env
 out/
+
+# Saidas geradas
+relatorio*.html
+vereditos*.json

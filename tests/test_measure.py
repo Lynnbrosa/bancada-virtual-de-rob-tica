@@ -15,8 +15,8 @@ def test_friction_is_the_mean_tangent_of_the_slip_angles():
     mean, tol = friction_from_slip_angles([30, 40])
     t30, t40 = math.tan(math.radians(30)), math.tan(math.radians(40))
     assert mean == pytest.approx((t30 + t40) / 2)
-    # Desvio padrao amostral de dois pontos: |a - b| / raiz(2).
-    assert tol == pytest.approx(abs(t40 - t30) / math.sqrt(2) / mean)
+    # Desvio padrao amostral de dois pontos: |a - b| / raiz(2). Tolerancia = 2 desvios.
+    assert tol == pytest.approx(2 * abs(t40 - t30) / math.sqrt(2) / mean)
 
 
 def test_needs_repetitions_and_sane_angles():
