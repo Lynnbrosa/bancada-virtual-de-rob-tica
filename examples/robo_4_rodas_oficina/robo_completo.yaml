@@ -20,25 +20,25 @@ bodies:
   pose:
     xyz: [90 mm, 110 mm, 45 mm]
     rpy: [-90 deg, 0 deg, 0 deg]
-  mass: 28.54 g
+  mass: 28.542 g
 - name: roda_dd
   geometry: {shape: cylinder, radius: 45 mm, length: 10 mm}
   pose:
     xyz: [90 mm, -110 mm, 45 mm]
     rpy: [-90 deg, 0 deg, 0 deg]
-  mass: 28.54 g
+  mass: 28.542 g
 - name: roda_te
   geometry: {shape: cylinder, radius: 45 mm, length: 10 mm}
   pose:
     xyz: [-90 mm, 110 mm, 45 mm]
     rpy: [-90 deg, 0 deg, 0 deg]
-  mass: 28.54 g
+  mass: 28.542 g
 - name: roda_td
   geometry: {shape: cylinder, radius: 45 mm, length: 10 mm}
   pose:
     xyz: [-90 mm, -110 mm, 45 mm]
     rpy: [-90 deg, 0 deg, 0 deg]
-  mass: 28.54 g
+  mass: 28.542 g
 - name: suporte_de
   geometry: {shape: solido, piece: suporte_motor}
   pose:
@@ -68,25 +68,25 @@ bodies:
   pose:
     xyz: [90 mm, 101 mm, 45 mm]
     rpy: [-90 deg, 90 deg, 0 deg]
-  mass: 1.46 g
+  mass: 1.458 g
 - name: cubo_dd
   geometry: {shape: solido, piece: cubo_d}
   pose:
     xyz: [90 mm, -101 mm, 45 mm]
     rpy: [90 deg, 90 deg, 0 deg]
-  mass: 1.46 g
+  mass: 1.458 g
 - name: cubo_te
   geometry: {shape: solido, piece: cubo_d}
   pose:
     xyz: [-90 mm, 101 mm, 45 mm]
     rpy: [-90 deg, 90 deg, 0 deg]
-  mass: 1.46 g
+  mass: 1.458 g
 - name: cubo_td
   geometry: {shape: solido, piece: cubo_d}
   pose:
     xyz: [-90 mm, -101 mm, 45 mm]
     rpy: [90 deg, 90 deg, 0 deg]
-  mass: 1.46 g
+  mass: 1.458 g
 joints:
 - name: eixo_de
   type: hinge
@@ -372,7 +372,7 @@ pieces:
     material: generico.pla
     params: {d_eixo: 6 mm, folga: 0.1 mm, d_furo: d_eixo + folga, chanfro_eixo: 5.4 mm, chanfro_furo: chanfro_eixo
         + folga, comprimento_eixo: 15.5 mm, comprimento: comprimento_eixo, d_corpo: 2 * d_eixo, esp_flange: 4
-        mm, d_circulo: d_corpo + 8 mm, d_flange: d_circulo + 8 mm}
+        mm, d_circulo: d_corpo + 8 mm, d_flange: d_circulo + 8 mm, alivio_redondo: 3.5 mm}
     features:
     - id: esb_flange
       op: esboco
@@ -423,10 +423,25 @@ pieces:
           mode: subtrair
     - {id: ferramenta_furo_eixo, op: extrudar, sketch: esb_furo_eixo, distance: comprimento + 2 * 1 mm,
       reverse: false, symmetric: false}
-    - id: cubo
+    - id: com_furo_d
       op: subtracao
       target: furos_roda
       tools: [ferramenta_furo_eixo]
+    - id: esb_alivio
+      op: esboco
+      plane: XY
+      offset: -1 mm
+      entities:
+      - circulo:
+          d: d_furo
+          center: [0 mm, 0 mm]
+          mode: somar
+    - {id: ferramenta_alivio, op: extrudar, sketch: esb_alivio, distance: alivio_redondo + 1 mm, reverse: false,
+      symmetric: false}
+    - id: cubo
+      op: subtracao
+      target: com_furo_d
+      tools: [ferramenta_alivio]
     mounts:
     - name: furo
       type: furo_d

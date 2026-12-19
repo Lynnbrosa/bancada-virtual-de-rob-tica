@@ -143,7 +143,8 @@ def built(model_id: str):
 
 def test_envelope_solid_of_the_motor_has_the_analytic_volume():
     """Corpo e ressalto sao cilindros (pi r^2 L); o eixo D e o circulo menos o
-    segmento alem da face plana, que fica a flat - d/2 do centro."""
+    segmento alem da face plana, que fica a flat - d/2 do centro, so nos ultimos
+    flat_length da ponta."""
     motor = motor_37d()
     body, boss, shaft = motor.envelope
     r = shaft.diameter.si * 1e3 / 2
@@ -151,7 +152,8 @@ def test_envelope_solid_of_the_motor_has_the_analytic_volume():
     expected = (
         math.pi * (body.diameter.si * 1e3 / 2) ** 2 * body.length.si * 1e3
         + math.pi * (boss.diameter.si * 1e3 / 2) ** 2 * boss.length.si * 1e3
-        + (math.pi * r * r - segment_area(r, d_flat)) * shaft.length.si * 1e3
+        + math.pi * r * r * shaft.length.si * 1e3
+        - segment_area(r, d_flat) * shaft.flat_length.si * 1e3
     )
     assert T.envelope_solid(motor).volume == pytest.approx(expected, rel=1e-9)
 
@@ -162,8 +164,13 @@ def test_envelope_solid_puts_each_shape_in_its_pose_and_the_flat_on_the_ref_side
     bb = shaft.bounding_box()
     assert (bb.min.Z, bb.max.Z) == pytest.approx((6.5, 22.0), abs=1e-9)
     assert (bb.min.X, bb.max.X) == pytest.approx((-3.0, 3.0), abs=1e-6)
-    # Lado redondo em y = -7 - 3; face plana em y = -7 + (5,4 - 3).
-    assert (bb.min.Y, bb.max.Y) == pytest.approx((-10.0, -4.6), abs=1e-6)
+    # Junto ao ressalto o eixo e redondo: de y = -7 - 3 a -7 + 3.
+    assert (bb.min.Y, bb.max.Y) == pytest.approx((-10.0, -4.0), abs=1e-6)
+    # Nos ultimos 12 mm (z de 10 a 22) a face plana fica em y = -7 + (5,4 - 3).
+    bd = T.load_kernel()
+    tip = shaft & bd.Pos(0, -7, 16) * bd.Box(20, 20, 12)
+    tb = tip.bounding_box()
+    assert (tb.min.Y, tb.max.Y) == pytest.approx((-10.0, -4.6), abs=1e-6)
     with pytest.raises(T.TemplateError, match="não tem: asa"):
         T.envelope_solid(motor_37d(), shapes=["asa"])
 
@@ -536,7 +543,8 @@ def test_hub_refuses_a_clearance_the_fit_would_refuse():
 def test_hub_volume_matches_the_formula():
     """Flange e corpo sao cilindros; os furos da flange sao cilindros na broca da
     rosca; o furo do eixo e o circulo de raio d_furo/2 menos o segmento alem da face
-    plana (a chanfro_furo - d_furo/2 do centro), no comprimento todo."""
+    plana (a chanfro_furo - d_furo/2 do centro), menos o alivio redondo junto ao
+    ressalto (comprimento do eixo menos o do chanfro, 15,5 - 12 = 3,5 mm)."""
     p = mm_params(built("cubo"))
     r = p["d_furo"] / 2
     bore = math.pi * r * r - segment_area(r, p["chanfro_furo"] - r)
@@ -546,13 +554,12 @@ def test_hub_volume_matches_the_formula():
         + math.pi / 4 * p["d_corpo"] ** 2 * (p["comprimento"] - p["esp_flange"])
         - 4 * math.pi / 4 * drill**2 * p["esp_flange"]
         - bore * p["comprimento"]
+        - segment_area(r, p["chanfro_furo"] - r) * p["alivio_redondo"]
     )
+    assert p["alivio_redondo"] == pytest.approx(3.5, abs=1e-12)
     assert built("cubo").solid.volume == pytest.approx(expected, rel=1e-9)
-    # O alivio redondo tira so o segmento, na profundidade pedida.
-    relief = built("cubo_alivio").solid.volume
-    assert built("cubo").solid.volume - relief == pytest.approx(
-        segment_area(r, p["chanfro_furo"] - r) * 3.5, rel=1e-7
-    )
+    # O mesmo alivio pedido a mao da o mesmo solido.
+    assert built("cubo_alivio").solid.volume == pytest.approx(built("cubo").solid.volume, rel=1e-9)
 
 
 def hub_pose(hub: T.Template) -> Frame:

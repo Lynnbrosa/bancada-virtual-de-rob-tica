@@ -166,3 +166,12 @@ def test_face_to_face_accepts_a_free_angle():
     part = solve(a, b, Frame.identity(), angle=math.radians(37))
     distance, angle = mate_error(a, b, part, Frame.identity())
     assert distance < MAX_DISTANCE and angle < MAX_ANGLE
+
+
+def test_clearance_exactly_at_the_limit_is_accepted(motor):
+    """Furo de 6,2 mm em eixo de 6 mm: folga de 0,2 mm, igual ao maximo."""
+    shaft = by_name(motor, "eixo")
+    hub = point(name="cubo", type="furo_d", diameter="6.2 mm", flat="5.6 mm", ref=[1, 0, 0])
+    assert compatible(hub, shaft).ok
+    too_loose = point(name="cubo", type="furo_d", diameter="6.21 mm", flat="5.6 mm", ref=[1, 0, 0])
+    assert not compatible(too_loose, shaft).ok

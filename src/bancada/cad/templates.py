@@ -757,7 +757,17 @@ def d_hub(
             "d_flange": flange_diameter,
         }
     )
-    if round_relief is not None:
+    if round_relief is None and shaft.flat is not None and shaft.flat_length is not None:
+        # Trecho redondo junto ao ressalto: comprimento do eixo menos o do chanfro,
+        # os dois campos da peca. A boca do furo abre redonda nesse trecho.
+        if shaft.length is None:
+            raise TemplateError("eixo com flat_length e sem length: não dá o trecho redondo")
+        round_relief = _mm_text((shaft.length.si - shaft.flat_length.si) * MM_PER_M)
+        params["alivio_redondo"] = round_relief
+        origins["alivio_redondo"] = _origin(
+            motor_part, f"mounts.{shaft_mount}.length - flat_length", shaft.flat_length
+        )
+    elif round_relief is not None:
         params["alivio_redondo"] = _length_option(round_relief, "round_relief")
         origins["alivio_redondo"] = (
             "opção round_relief: comprimento do trecho redondo do eixo junto ao ressalto, "
@@ -899,7 +909,26 @@ def wheel(
         v = _values(params)
         if v["diametro"].si <= v["d_furo"].si:
             raise TemplateError("a roda tem que ser maior que o furo do eixo")
-        features += _bore_features("disco", "roda", "largura", shaft.flat is not None)
+        if shaft.flat is not None and shaft.flat_length is not None and shaft.length is not None:
+            # Chanfro so na ponta do eixo: a boca do furo abre redonda no trecho
+            # junto ao ressalto (comprimento do eixo menos o do chanfro, da peca).
+            params["alivio_redondo"] = _mm_text((shaft.length.si - shaft.flat_length.si) * MM_PER_M)
+            origins["alivio_redondo"] = _origin(
+                motor_part, f"mounts.{shaft_mount}.length - flat_length", shaft.flat_length
+            )
+            features += [
+                *_bore_features("disco", "com_furo_d", "largura", True),
+                _sketch("esb_alivio", "XY", [_circle("d_furo")], offset=f"-{_CUT_OVERSHOOT}"),
+                _extrude("ferramenta_alivio", "esb_alivio", f"alivio_redondo + {_CUT_OVERSHOOT}"),
+                {
+                    "id": "roda",
+                    "op": "subtracao",
+                    "target": "com_furo_d",
+                    "tools": ["ferramenta_alivio"],
+                },
+            ]
+        else:
+            features += _bore_features("disco", "roda", "largura", shaft.flat is not None)
         bore_note = f"{note}, para {motor_part.id}"
         mounts = [_bore_mount(v, v["largura"].si * MM_PER_M, bore_note, shaft)]
         notes.append("Sem retenção axial: a roda não tem parafuso de travamento.")
@@ -1512,8 +1541,11 @@ def envelope_solid(part: Any, shapes: Iterable[str] | None = None) -> Any:
             local = bd.Cylinder(d / 2, length, align=low)
             if item.flat is not None:
                 x_flat = item.flat.si * MM_PER_M - d / 2
-                local = local - bd.Pos(x_flat, 0, -1.0) * bd.Box(
-                    d, 2 * d, length + 2.0, align=(bd.Align.MIN, bd.Align.CENTER, bd.Align.MIN)
+                # O chanfro ocupa so os ultimos flat_length da ponta, quando informado.
+                flat_len = length if item.flat_length is None else item.flat_length.si * MM_PER_M
+                z0 = length - flat_len
+                local = local - bd.Pos(x_flat, 0, z0) * bd.Box(
+                    d, 2 * d, flat_len + 1.0, align=(bd.Align.MIN, bd.Align.CENTER, bd.Align.MIN)
                 )
         placed = plane * local
         solid = placed if solid is None else solid + placed

@@ -28,6 +28,9 @@ MAX_SHAFT_CLEARANCE = 0.2e-3  # m
 # furo passante de 3,4 mm (ISO 273, serie media) tem 0,4 mm de folga diametral,
 # entao 0,2 mm de erro no circulo ainda monta.
 MAX_CIRCLE_MISMATCH = 0.2e-3  # m
+# Folga exatamente no limite conta como dentro: 6,2 mm - 6 mm em ponto flutuante
+# da 0,2 mm mais 5e-19 m. Um nanometro absorve o arredondamento.
+LIMIT_EPS = 1e-9  # m
 
 # Rotacao de 180 graus em torno de X: leva o referencial de um ponto ao do seu par
 # (X igual, Y e Z invertidos).
@@ -88,7 +91,7 @@ def compatible(moving: MountPoint, fixed: MountPoint) -> Compatibility:
                 False,
                 f"o eixo de {_mm(shaft.diameter.si)} não entra no furo de {_mm(bore.diameter.si)}",
             )
-        if clearance > MAX_SHAFT_CLEARANCE:
+        if clearance > MAX_SHAFT_CLEARANCE + LIMIT_EPS:
             return Compatibility(
                 False,
                 f"folga de {_mm(clearance)} entre o eixo de {_mm(shaft.diameter.si)} e o furo de "
@@ -98,7 +101,7 @@ def compatible(moving: MountPoint, fixed: MountPoint) -> Compatibility:
             return Compatibility(False, "um lado tem chanfro (perfil D) e o outro é redondo")
         if shaft.flat is not None:
             flat_gap = bore.flat.si - shaft.flat.si
-            if flat_gap < 0 or flat_gap > MAX_SHAFT_CLEARANCE:
+            if flat_gap < -LIMIT_EPS or flat_gap > MAX_SHAFT_CLEARANCE + LIMIT_EPS:
                 return Compatibility(
                     False,
                     f"o chanfro não casa: eixo com {_mm(shaft.flat.si)} entre faces e furo com "
@@ -111,7 +114,7 @@ def compatible(moving: MountPoint, fixed: MountPoint) -> Compatibility:
                 False, f"um círculo tem {moving.count} furos e o outro tem {fixed.count}"
             )
         mismatch = abs(moving.circle_diameter.si - fixed.circle_diameter.si)
-        if mismatch > MAX_CIRCLE_MISMATCH:
+        if mismatch > MAX_CIRCLE_MISMATCH + LIMIT_EPS:
             return Compatibility(
                 False,
                 f"os círculos de furos têm diâmetros diferentes: {_mm(moving.circle_diameter.si)} "

@@ -155,6 +155,9 @@ class EnvelopeCylinder(BaseModel):
     # Eixo D: distancia da face do chanfro ate o lado oposto do eixo. O chanfro fica
     # do lado +X do referencial `at`.
     flat: Length | None = None
+    # Comprimento do chanfro, medido a partir da ponta do eixo. Sem ele, o chanfro
+    # ocupa o eixo inteiro.
+    flat_length: Length | None = None
 
 
 EnvelopeShape = Annotated[EnvelopeBox | EnvelopeCylinder, Field(discriminator="shape")]
@@ -184,6 +187,8 @@ class MountPoint(BaseModel):
     diameter: Length | None = None
     flat: Length | None = None
     length: Length | None = None
+    # eixo_d: comprimento do chanfro a partir da ponta (sem ele, o eixo inteiro).
+    flat_length: Length | None = None
     # circulo_de_furos: o primeiro furo fica em +X do referencial `at`.
     count: int | None = Field(default=None, ge=1)
     circle_diameter: Length | None = None

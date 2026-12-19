@@ -169,6 +169,11 @@ envelope:
       unit: mm
       source: {note: "medido no STEP do fabricante: face do chanfro a 2,4 mm do centro do eixo de 6 mm"}
       confidence: medido
+    flat_length:
+      value: 12
+      unit: mm
+      source: {note: "medido no STEP do fabricante: o chanfro ocupa os ultimos 12 mm do eixo"}
+      confidence: medido
     at:
       xyz: [0, -7, 6.5]
       unit: mm
@@ -199,6 +204,11 @@ mounts:
       value: 15.5
       unit: mm
       source: {note: "medido no STEP do fabricante; o chanfro ocupa os ultimos 12 mm"}
+      confidence: medido
+    flat_length:
+      value: 12
+      unit: mm
+      source: {note: "medido no STEP do fabricante: o chanfro ocupa os ultimos 12 mm do eixo"}
       confidence: medido
   - name: flange
     type: circulo_de_furos
