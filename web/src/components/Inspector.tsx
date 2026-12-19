@@ -9,7 +9,7 @@ import { FieldRow, Panel, SelectRow, VecRow } from "./ui";
 const ZERO_MM = ["0 mm", "0 mm", "0 mm"];
 const ZERO_DEG = ["0 deg", "0 deg", "0 deg"];
 
-const SHAPES: Record<Geometry["shape"], { label: string; initial: Geometry }> = {
+const SHAPES: Record<Exclude<Geometry["shape"], "solido">, { label: string; initial: Geometry }> = {
   box: { label: "Caixa", initial: { shape: "box", size: ["50 mm", "50 mm", "50 mm"] } },
   cylinder: { label: "Cilindro", initial: { shape: "cylinder", radius: "25 mm", length: "20 mm" } },
   sphere: { label: "Esfera", initial: { shape: "sphere", radius: "25 mm" } },
@@ -109,11 +109,22 @@ export function Inspector() {
           label="Forma"
           value={g.shape}
           testId="field-shape"
-          options={Object.entries(SHAPES).map(([value, s]) => ({ value, label: s.label }))}
-          onChange={(shape) =>
-            set("body", body.name, ["geometry"], SHAPES[shape as Geometry["shape"]].initial, `forma de ${body.name}`)
-          }
+          options={[
+            ...Object.entries(SHAPES).map(([value, s]) => ({ value, label: s.label })),
+            // Peca da oficina: so aparece em corpo que ja e uma (vem do documento).
+            ...(g.shape === "solido" ? [{ value: "solido", label: "Peça da oficina" }] : []),
+          ]}
+          onChange={(shape) => {
+            const next = SHAPES[shape as keyof typeof SHAPES];
+            if (next) set("body", body.name, ["geometry"], next.initial, `forma de ${body.name}`);
+          }}
         />
+        {g.shape === "solido" && (
+          <p className="inline-note" data-testid="solid-piece">
+            Peça <span className="mono">{g.piece}</span>, embutida no documento do robô. A edição da peça entra com a
+            aba Oficina.
+          </p>
+        )}
         {g.shape === "box" && (
           <VecRow
             label="Tamanho"

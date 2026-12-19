@@ -1,0 +1,32 @@
+# PLA generico, sem fabricante. NAO e um material de datasheet: os dois valores
+# abaixo sao tipicos de PLA e estao marcados como estimados. O dono precisa
+# conferir contra a ficha do filamento que for comprar antes de confiar em
+# qualquer numero que dependa deles.
+#
+# Para que serve hoje: as pecas da oficina (bancada.cad) exigem um material da
+# biblioteca. No exemplo robo_4_rodas_oficina todo corpo tem massa explicita, entao
+# a densidade daqui nao define a massa de nada: so distribui a inercia dentro de
+# cada peca. O modulo de elasticidade e campo obrigatorio do schema e nao e usado
+# por esse exemplo.
+#
+# Peca impressa e anisotropica e depende de orientacao e preenchimento; este
+# arquivo descreve o material macico (ver a nota da classe Material).
+id: generico.pla
+category: material
+manufacturer: generico
+model: PLA
+review_status: nao_revisado
+density:
+  value: 1240
+  unit: kg/m^3
+  source:
+    note: "valor tipico de PLA macico, escrito de memoria; conferir na ficha do filamento comprado"
+  confidence: estimado
+  tol_rel: 0.05
+youngs_modulus:
+  value: 3.5
+  unit: GPa
+  source:
+    note: "valor tipico de PLA macico, escrito de memoria; conferir na ficha do filamento comprado. Peca impressa tem rigidez menor e anisotropica"
+  confidence: estimado
+  tol_rel: 0.3

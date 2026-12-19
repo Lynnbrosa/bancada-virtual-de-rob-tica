@@ -179,3 +179,11 @@ def test_missing_piece_is_a_clear_error():
     data["bodies"][0].pop("mass", None)
     with pytest.raises(CompileError, match="nao_existe"):
         compile_robot(Robot.model_validate(data), vehicle.library(), vehicle.ramp(0.8))
+
+
+def test_same_piece_is_built_once():
+    library = vehicle.library()
+    doc = robot_with(angle_bracket()).pieces["cantoneira"]
+    assert build_solid_body(doc, library) is build_solid_body(doc, library)
+    other = doc.model_copy(update={"name": "cantoneira_2"})
+    assert build_solid_body(other, library) is not build_solid_body(doc, library)

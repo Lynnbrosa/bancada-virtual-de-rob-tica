@@ -1,0 +1,476 @@
+# GERADO por gerar.py; nao edite a mao (rode o script de novo).
+# Robo de 4 rodas com a estrutura feita de pecas da oficina. Mesmos motores,
+# drivers, bateria, fios, juntas e rodas do robo_4_rodas. Placa, suportes de motor e
+# cubos: os 600 g da estrutura e os 30 g de cada roda foram repartidos por volume
+# entre as pecas. Compilar este arquivo leva minutos (decomposicao convexa das
+# pecas concavas, sem cache).
+# Massas e cotas da estrutura sao escolhas de projeto; nada foi fabricado.
+# Poses no referencial do robo: x para a frente, z para cima, z = 0 no chao.
+schema_version: 2
+name: robo_4_rodas_oficina_completo
+bodies:
+- name: chassi
+  geometry: {shape: solido, piece: placa_chassi}
+  pose:
+    xyz: [0 mm, 0 mm, 61.5 mm]
+    rpy: [0 deg, 0 deg, 0 deg]
+  mass: 459.34 g
+- name: roda_de
+  geometry: {shape: cylinder, radius: 45 mm, length: 10 mm}
+  pose:
+    xyz: [90 mm, 110 mm, 45 mm]
+    rpy: [-90 deg, 0 deg, 0 deg]
+  mass: 28.54 g
+- name: roda_dd
+  geometry: {shape: cylinder, radius: 45 mm, length: 10 mm}
+  pose:
+    xyz: [90 mm, -110 mm, 45 mm]
+    rpy: [-90 deg, 0 deg, 0 deg]
+  mass: 28.54 g
+- name: roda_te
+  geometry: {shape: cylinder, radius: 45 mm, length: 10 mm}
+  pose:
+    xyz: [-90 mm, 110 mm, 45 mm]
+    rpy: [-90 deg, 0 deg, 0 deg]
+  mass: 28.54 g
+- name: roda_td
+  geometry: {shape: cylinder, radius: 45 mm, length: 10 mm}
+  pose:
+    xyz: [-90 mm, -110 mm, 45 mm]
+    rpy: [-90 deg, 0 deg, 0 deg]
+  mass: 28.54 g
+- name: suporte_de
+  geometry: {shape: solido, piece: suporte_motor}
+  pose:
+    xyz: [90 mm, 94.5 mm, 38 mm]
+    rpy: [-90 deg, 0 deg, 0 deg]
+  mass: 35.165 g
+- name: suporte_dd
+  geometry: {shape: solido, piece: suporte_motor}
+  pose:
+    xyz: [90 mm, -94.5 mm, 38 mm]
+    rpy: [-90 deg, 0 deg, 180 deg]
+  mass: 35.165 g
+- name: suporte_te
+  geometry: {shape: solido, piece: suporte_motor}
+  pose:
+    xyz: [-90 mm, 94.5 mm, 38 mm]
+    rpy: [-90 deg, 0 deg, 0 deg]
+  mass: 35.165 g
+- name: suporte_td
+  geometry: {shape: solido, piece: suporte_motor}
+  pose:
+    xyz: [-90 mm, -94.5 mm, 38 mm]
+    rpy: [-90 deg, 0 deg, 180 deg]
+  mass: 35.165 g
+- name: cubo_de
+  geometry: {shape: solido, piece: cubo_d}
+  pose:
+    xyz: [90 mm, 101 mm, 45 mm]
+    rpy: [-90 deg, 90 deg, 0 deg]
+  mass: 1.46 g
+- name: cubo_dd
+  geometry: {shape: solido, piece: cubo_d}
+  pose:
+    xyz: [90 mm, -101 mm, 45 mm]
+    rpy: [90 deg, 90 deg, 0 deg]
+  mass: 1.46 g
+- name: cubo_te
+  geometry: {shape: solido, piece: cubo_d}
+  pose:
+    xyz: [-90 mm, 101 mm, 45 mm]
+    rpy: [-90 deg, 90 deg, 0 deg]
+  mass: 1.46 g
+- name: cubo_td
+  geometry: {shape: solido, piece: cubo_d}
+  pose:
+    xyz: [-90 mm, -101 mm, 45 mm]
+    rpy: [90 deg, 90 deg, 0 deg]
+  mass: 1.46 g
+joints:
+- name: eixo_de
+  type: hinge
+  parent: chassi
+  child: roda_de
+  axis: [0, 0, 1]
+- name: eixo_dd
+  type: hinge
+  parent: chassi
+  child: roda_dd
+  axis: [0, 0, 1]
+- name: eixo_te
+  type: hinge
+  parent: chassi
+  child: roda_te
+  axis: [0, 0, 1]
+- name: eixo_td
+  type: hinge
+  parent: chassi
+  child: roda_td
+  axis: [0, 0, 1]
+- {name: solda_suporte_de, type: fixed, parent: chassi, child: suporte_de}
+- {name: solda_suporte_dd, type: fixed, parent: chassi, child: suporte_dd}
+- {name: solda_suporte_te, type: fixed, parent: chassi, child: suporte_te}
+- {name: solda_suporte_td, type: fixed, parent: chassi, child: suporte_td}
+- {name: solda_cubo_de, type: fixed, parent: roda_de, child: cubo_de}
+- {name: solda_cubo_dd, type: fixed, parent: roda_dd, child: cubo_dd}
+- {name: solda_cubo_te, type: fixed, parent: roda_te, child: cubo_te}
+- {name: solda_cubo_td, type: fixed, parent: roda_td, child: cubo_td}
+mounts:
+- name: bateria
+  part: generico.lipo-3s-2200mah-30c
+  body: chassi
+  pose:
+    xyz: [0 mm, 0 mm, 37.5 mm]
+    rpy: [0 deg, 0 deg, 0 deg]
+- name: driver_dianteiro
+  part: pololu.dual-vnh5019-shield
+  body: chassi
+  pose:
+    xyz: [60 mm, 0 mm, 70.5 mm]
+- name: driver_traseiro
+  part: pololu.dual-vnh5019-shield
+  body: chassi
+  pose:
+    xyz: [-60 mm, 0 mm, 70.5 mm]
+- name: motor_de
+  part: pololu.37d-12v-50-1-encoder
+  body: chassi
+  pose:
+    xyz: [90 mm, 94.5 mm, 38 mm]
+    rpy: [-90 deg, 0 deg, 0 deg]
+  drives_joint: eixo_de
+- name: motor_dd
+  part: pololu.37d-12v-50-1-encoder
+  body: chassi
+  pose:
+    xyz: [90 mm, -94.5 mm, 38 mm]
+    rpy: [-90 deg, 0 deg, 180 deg]
+  drives_joint: eixo_dd
+- name: motor_te
+  part: pololu.37d-12v-50-1-encoder
+  body: chassi
+  pose:
+    xyz: [-90 mm, 94.5 mm, 38 mm]
+    rpy: [-90 deg, 0 deg, 0 deg]
+  drives_joint: eixo_te
+- name: motor_td
+  part: pololu.37d-12v-50-1-encoder
+  body: chassi
+  pose:
+    xyz: [-90 mm, -94.5 mm, 38 mm]
+    rpy: [-90 deg, 0 deg, 180 deg]
+  drives_joint: eixo_td
+wires:
+- {id: w1, a: driver_dianteiro.VIN, b: bateria.POS}
+- {id: w2, a: driver_dianteiro.GND, b: bateria.NEG}
+- {id: w3, a: driver_traseiro.VIN, b: bateria.POS}
+- {id: w4, a: driver_traseiro.GND, b: bateria.NEG}
+- {id: w5, a: motor_de.M1, b: driver_dianteiro.M1A}
+- {id: w6, a: motor_de.M2, b: driver_dianteiro.M1B}
+- {id: w7, a: motor_dd.M1, b: driver_dianteiro.M2A}
+- {id: w8, a: motor_dd.M2, b: driver_dianteiro.M2B}
+- {id: w9, a: motor_te.M1, b: driver_traseiro.M1A}
+- {id: w10, a: motor_te.M2, b: driver_traseiro.M1B}
+- {id: w11, a: motor_td.M1, b: driver_traseiro.M2A}
+- {id: w12, a: motor_td.M2, b: driver_traseiro.M2B}
+pieces:
+  placa_chassi:
+    schema_version: 1
+    name: placa_chassi
+    material: generico.pla
+    params: {comprimento: 250 mm, largura: 196 mm, espessura: 4 mm, raio_canto: 3 mm, passo: 40 mm, d_furo: 3.4
+        mm}
+    features:
+    - id: esb_placa
+      op: esboco
+      plane: XY
+      offset: 0 mm
+      entities:
+      - retangulo:
+          w: comprimento
+          h: largura
+          center: [0 mm, 0 mm]
+          mode: somar
+    - {id: placa, op: extrudar, sketch: esb_placa, distance: espessura, reverse: false, symmetric: false}
+    - id: cantos
+      op: filete
+      target: placa
+      edges: {paralelas_a: Z}
+      r: raio_canto
+    - id: esb_furo
+      op: esboco
+      plane: XY
+      offset: -1 mm
+      entities:
+      - circulo:
+          d: d_furo
+          center: [-4 * passo / 2, -2 * passo / 2]
+          mode: somar
+    - {id: pino, op: extrudar, sketch: esb_furo, distance: espessura + 2 * 1 mm, reverse: false, symmetric: false}
+    - id: fileira
+      op: padrao_linear
+      of: pino
+      n: 5
+      step: [passo, 0 mm, 0 mm]
+    - id: grade
+      op: padrao_linear
+      of: fileira
+      n: 3
+      step: [0 mm, passo, 0 mm]
+    - id: chassi
+      op: subtracao
+      target: cantos
+      tools: [grade]
+    mounts:
+    - name: fundo
+      type: face
+      at:
+        xyz: [0.0, 0.0, 0.0]
+        unit: mm
+        axis: [0.0, 0.0, -1.0]
+        ref: [1.0, 0.0, 0.0]
+        source: {note: cota de projeto do modelo paramétrico da bancada chassis_plate}
+        confidence: estimado
+    - name: topo
+      type: face
+      at:
+        xyz: [0.0, 0.0, 4.0]
+        unit: mm
+        axis: [0.0, 0.0, 1.0]
+        ref: [1.0, 0.0, 0.0]
+        source: {note: cota de projeto do modelo paramétrico da bancada chassis_plate}
+        confidence: estimado
+  suporte_motor:
+    schema_version: 1
+    name: suporte_motor
+    material: generico.pla
+    params: {espessura: 4 mm, comprimento_base: 30 mm, aba_lateral: 10 mm, margem_topo: 4 mm, folga_corpo: 1
+        mm, folga_abertura: 0.5 mm, d_corpo: 37 mm, d_circulo: 31 mm, d_furo_flange: 3.4 mm, d_furo_base: 3.4
+        mm, d_eixo: 6 mm, d_ressalto: 12 mm, ressalto_x: 0 mm, ressalto_y: -7 mm, d_abertura: d_ressalto
+        + 2 * folga_abertura, d_miolo: 14 mm, largura: d_corpo + 2 * aba_lateral, y_topo: d_corpo / 2
+        + margem_topo, y_apoio: d_corpo / 2 + folga_corpo, y_fundo: y_apoio + espessura, x_furo_base: largura
+        / 2 - aba_lateral / 2}
+    features:
+    - id: perfil
+      op: esboco
+      plane: YZ
+      offset: 0 mm
+      entities:
+      - linha:
+          start: [y_topo, 0 mm]
+          end: [y_topo, espessura]
+      - linha:
+          start: [y_topo, espessura]
+          end: [-y_fundo, espessura]
+      - linha:
+          start: [-y_fundo, espessura]
+          end: [-y_fundo, -comprimento_base]
+      - linha:
+          start: [-y_fundo, -comprimento_base]
+          end: [-y_apoio, -comprimento_base]
+      - linha:
+          start: [-y_apoio, -comprimento_base]
+          end: [-y_apoio, 0 mm]
+      - linha:
+          start: [-y_apoio, 0 mm]
+          end: [y_topo, 0 mm]
+    - {id: corpo, op: extrudar, sketch: perfil, distance: largura / 2, reverse: false, symmetric: true}
+    - id: furos_flange
+      op: furo
+      'on': {face_de: corpo, direcao: +Z}
+      at: [0 mm, -(y_topo - y_fundo) / 2]
+      pattern:
+        circular: {n: 6, d: d_circulo, start: 0 deg}
+      kind: passante
+      d: d_furo_flange
+      head_angle: 90 deg
+    - id: esb_lobulo
+      op: esboco
+      plane: XY
+      offset: -1 mm
+      entities:
+      - circulo:
+          d: d_abertura
+          center: [ressalto_x, ressalto_y]
+          mode: somar
+    - {id: lobulo, op: extrudar, sketch: esb_lobulo, distance: espessura + 2 * 1 mm, reverse: false, symmetric: false}
+    - id: lobulos
+      op: padrao_circular
+      of: lobulo
+      n: 6
+      axis: Z
+      center: [0 mm, 0 mm, 0 mm]
+      angle: 360 deg
+    - id: esb_miolo
+      op: esboco
+      plane: XY
+      offset: -1 mm
+      entities:
+      - circulo:
+          d: d_miolo
+          center: [0 mm, 0 mm]
+          mode: somar
+    - {id: miolo, op: extrudar, sketch: esb_miolo, distance: espessura + 2 * 1 mm, reverse: false, symmetric: false}
+    - id: abertura
+      op: uniao
+      of: [lobulos, miolo]
+    - id: com_abertura
+      op: subtracao
+      target: furos_flange
+      tools: [abertura]
+    - id: suporte
+      op: furo
+      'on': {face_de: com_abertura, direcao: -Y}
+      at: [-x_furo_base, -espessura / 2]
+      pattern:
+        linear:
+          n: 2
+          step: [2 * x_furo_base, 0 mm]
+      kind: passante
+      d: d_furo_base
+      head_angle: 90 deg
+    mounts:
+    - name: flange
+      type: circulo_de_furos
+      at:
+        xyz: [0.0, 0.0, 0.0]
+        unit: mm
+        axis: [0.0, 0.0, -1.0]
+        ref: [1.0, 0.0, 0.0]
+        source: {note: 'cota de projeto do modelo paramétrico da bancada motor_bracket, gerado para a
+            peça pololu.37d-12v-50-1-encoder'}
+        confidence: estimado
+      count: 6
+      circle_diameter:
+        value: 31.0
+        unit: mm
+        source: {url: 'https://www.pololu.com/product/4753', note: 'furos vizinhos a 15,5 mm num hexagono
+            regular; no hexagono o lado e igual ao raio, logo diametro 31 mm. O STEP confirma: furos a
+            15,5 mm do centro'}
+        confidence: datasheet
+      hole: passante
+      thread: M3
+      hole_diameter:
+        value: 3.4
+        unit: mm
+        source: {note: 'ISO 273, série média, para M3'}
+        confidence: estimado
+    - name: base
+      type: face
+      at:
+        xyz: [0.0, -23.5, -13.0]
+        unit: mm
+        axis: [0.0, -1.0, 0.0]
+        ref: [1.0, 0.0, 0.0]
+        source: {note: 'cota de projeto do modelo paramétrico da bancada motor_bracket, gerado para a
+            peça pololu.37d-12v-50-1-encoder'}
+        confidence: estimado
+  cubo_d:
+    schema_version: 1
+    name: cubo_d
+    material: generico.pla
+    params: {d_eixo: 6 mm, folga: 0.1 mm, d_furo: d_eixo + folga, chanfro_eixo: 5.4 mm, chanfro_furo: chanfro_eixo
+        + folga, comprimento_eixo: 15.5 mm, comprimento: comprimento_eixo, d_corpo: 2 * d_eixo, esp_flange: 4
+        mm, d_circulo: d_corpo + 8 mm, d_flange: d_circulo + 8 mm}
+    features:
+    - id: esb_flange
+      op: esboco
+      plane: XY
+      offset: 0 mm
+      entities:
+      - circulo:
+          d: d_flange
+          center: [0 mm, 0 mm]
+          mode: somar
+    - {id: flange, op: extrudar, sketch: esb_flange, distance: esp_flange, reverse: false, symmetric: false}
+    - id: esb_corpo
+      op: esboco
+      plane: XY
+      offset: esp_flange
+      entities:
+      - circulo:
+          d: d_corpo
+          center: [0 mm, 0 mm]
+          mode: somar
+    - {id: corpo, op: extrudar, sketch: esb_corpo, distance: comprimento - esp_flange, reverse: false,
+      symmetric: false}
+    - id: bruto
+      op: uniao
+      of: [flange, corpo]
+    - id: furos_roda
+      op: furo
+      'on': {face_de: bruto, direcao: -Z}
+      at: [0 mm, 0 mm]
+      pattern:
+        circular: {n: 4, d: d_circulo, start: 0 deg}
+      kind: rosca
+      head_angle: 90 deg
+      thread: M3
+    - id: esb_furo_eixo
+      op: esboco
+      plane: XY
+      offset: -1 mm
+      entities:
+      - circulo:
+          d: d_furo
+          center: [0 mm, 0 mm]
+          mode: somar
+      - retangulo:
+          w: d_furo
+          h: 2 * d_furo
+          center: [chanfro_furo, 0 mm]
+          mode: subtrair
+    - {id: ferramenta_furo_eixo, op: extrudar, sketch: esb_furo_eixo, distance: comprimento + 2 * 1 mm,
+      reverse: false, symmetric: false}
+    - id: cubo
+      op: subtracao
+      target: furos_roda
+      tools: [ferramenta_furo_eixo]
+    mounts:
+    - name: furo
+      type: furo_d
+      at:
+        xyz: [0.0, 0.0, 0.0]
+        unit: mm
+        axis: [0.0, 0.0, -1.0]
+        ref: [1.0, 0.0, 0.0]
+        source: {note: 'cota de projeto do modelo paramétrico da bancada d_hub, gerado para a peça pololu.37d-12v-50-1-encoder'}
+        confidence: estimado
+      diameter:
+        value: 6.1
+        unit: mm
+        source: {note: 'cota de projeto do modelo paramétrico da bancada d_hub, gerado para a peça pololu.37d-12v-50-1-encoder'}
+        confidence: estimado
+      flat:
+        value: 5.5
+        unit: mm
+        source: {note: 'cota de projeto do modelo paramétrico da bancada d_hub, gerado para a peça pololu.37d-12v-50-1-encoder'}
+        confidence: estimado
+      length:
+        value: 15.5
+        unit: mm
+        source: {note: 'cota de projeto do modelo paramétrico da bancada d_hub, gerado para a peça pololu.37d-12v-50-1-encoder'}
+        confidence: estimado
+    - name: flange
+      type: circulo_de_furos
+      at:
+        xyz: [0.0, 0.0, 4.0]
+        unit: mm
+        axis: [0.0, 0.0, 1.0]
+        ref: [1.0, 0.0, 0.0]
+        source: {note: 'cota de projeto do modelo paramétrico da bancada d_hub, gerado para a peça pololu.37d-12v-50-1-encoder'}
+        confidence: estimado
+      count: 4
+      circle_diameter:
+        value: 20.0
+        unit: mm
+        source: {note: 'cota de projeto do modelo paramétrico da bancada d_hub, gerado para a peça pololu.37d-12v-50-1-encoder'}
+        confidence: estimado
+      hole: roscado
+      thread: M3
+      hole_diameter:
+        value: 2.5
+        unit: mm
+        source: {note: broca para M3 (TAP_DRILL_MM)}
+        confidence: estimado

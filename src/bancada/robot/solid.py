@@ -74,7 +74,32 @@ def _hull_volume(points: np.ndarray) -> float:
     return float(ConvexHull(points).volume)
 
 
+# Cache em memoria por (documento da peca, material). O solido, a malha e a
+# decomposicao convexa so dependem disso; o Monte Carlo e o servidor recompilam o
+# mesmo robo muitas vezes, e a decomposicao de uma peca concava leva minutos.
+_CACHE: dict[tuple[str, str], SolidBody] = {}
+_CACHE_MAX = 64
+
+
+def _cache_key(doc: PecaDoc, library: dict[str, PartBase]) -> tuple[str, str]:
+    material = library.get(doc.material)
+    return doc.model_dump_json(), material.model_dump_json() if material is not None else ""
+
+
 def build_solid_body(doc: PecaDoc, library: dict[str, PartBase]) -> SolidBody:
+    """Corpo solido da peca, com cache. Quem chama nao deve alterar os arrays."""
+    key = _cache_key(doc, library)
+    cached = _CACHE.get(key)
+    if cached is not None:
+        return cached
+    body = _build_solid_body(doc, library)
+    if len(_CACHE) >= _CACHE_MAX:
+        _CACHE.pop(next(iter(_CACHE)))
+    _CACHE[key] = body
+    return body
+
+
+def _build_solid_body(doc: PecaDoc, library: dict[str, PartBase]) -> SolidBody:
     from bancada import cad
 
     try:

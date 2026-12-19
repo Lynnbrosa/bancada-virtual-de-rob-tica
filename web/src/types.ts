@@ -9,12 +9,14 @@ export interface Pose {
 }
 
 export interface Geometry {
-  shape: "box" | "cylinder" | "sphere" | "mesh";
+  shape: "box" | "cylinder" | "sphere" | "mesh" | "solido";
   size?: Dim[];
   radius?: Dim;
   length?: Dim;
   file?: string;
   file_unit?: string;
+  // `solido`: nome de uma peca da oficina, em `Robot.pieces`.
+  piece?: string;
 }
 
 export interface Body {
@@ -57,6 +59,9 @@ export interface Robot {
   joints?: Joint[];
   mounts?: Mount[];
   wires?: Wire[];
+  // Pecas da oficina embutidas no documento. A interface nao as edita ainda: so
+  // preserva e manda de volta ao servidor.
+  pieces?: Record<string, Json>;
   controller?: string | null;
 }
 
@@ -180,6 +185,14 @@ export interface Geom {
   quat: number[];
   vertices?: number[];
   faces?: number[];
+}
+
+// Resposta de /api/robot/meshes: vertices (x, y, z em metros, no referencial da
+// peca) e faces (tres indices por triangulo).
+export interface MeshesResult {
+  bodies: Record<string, string>;
+  meshes: Record<string, { vertices: number[]; faces: number[] }>;
+  errors: Record<string, string>;
 }
 
 export interface SceneMount {

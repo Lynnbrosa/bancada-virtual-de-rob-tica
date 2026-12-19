@@ -1,0 +1,14 @@
+# Missao de exemplo. Os valores sao exigencias de projeto, nao numeros fisicos:
+# troque pelos da sua aplicacao. Requisito ausente = o relatorio mostra so a
+# capacidade do robo, sem veredito.
+name: subir rampa de acesso com carga
+slope: 15 deg                  # inclinacao de trabalho
+payload:
+  mass: 500 g
+  position: [0 mm, 0 mm, 90 mm]   # no referencial do robo: em cima do chassi
+min_max_incline: 20 deg        # tem que conseguir subir pelo menos isto
+min_speed: 0.5 m/s             # na inclinacao de trabalho, com a carga
+min_autonomy_time: 20 min      # subindo sem parar
+min_autonomy_distance: 500 m
+budget: {value: 400, currency: USD}
+max_mass: 2.5 kg               # do robo, sem a carga

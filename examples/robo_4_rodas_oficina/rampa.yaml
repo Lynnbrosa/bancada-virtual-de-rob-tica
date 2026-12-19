@@ -1,0 +1,13 @@
+name: rampa
+world:
+  type: ramp
+  angle: 0 deg        # o teste de inclinacao maxima varia este angulo
+  length: 20 m
+  width: 4 m
+  friction:
+    value: 0.7
+    unit: dimensionless
+    source:
+      note: "chute para roda de borracha em piso seco; medir com o robo travado num plano inclinado ate escorregar"
+    confidence: estimado
+    tol_rel: 0.3

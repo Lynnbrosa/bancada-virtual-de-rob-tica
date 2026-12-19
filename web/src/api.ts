@@ -8,6 +8,7 @@ import type {
   FitEnd,
   FitResult,
   Json,
+  MeshesResult,
   Part,
   Pose,
   Robot,
@@ -78,6 +79,9 @@ export const api = {
   wheeled: async (spec: Json) => (await json<{ robot: Robot }>("/api/template/wheeled", spec)).robot,
   check: (doc: Doc, signal?: AbortSignal) =>
     json<CheckResult>("/api/check", { robot: doc.robot, scenario: doc.scenario }, signal),
+  // Malha de desenho dos corpos feitos na oficina (`shape: solido`).
+  meshes: (robot: Robot, signal?: AbortSignal) =>
+    json<MeshesResult>("/api/robot/meshes", { document: robot }, signal),
   // Achados das ligacoes eletricas, sem compilar: a vista eletrica chama a cada fio.
   wiring: (robot: Robot, signal?: AbortSignal) => json<WiringResult>("/api/wiring", { document: robot }, signal),
   // Fios de terminal viram fios de pino, com ids novos. So ao carregar um documento.

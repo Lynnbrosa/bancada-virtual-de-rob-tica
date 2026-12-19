@@ -13,8 +13,9 @@ import { categoryLabel, categorySlot, mountTypeLabel } from "../categories";
 import { refit, type FitTarget } from "../fit";
 import { partSolids, placementMatrix } from "../partGeometry";
 import { usePartModel } from "../partModel";
-import { bodyLook, partLook, type Look } from "../sceneLook";
+import { bodyLook, LOOK, partLook, type Look } from "../sceneLook";
 import { frameAtCursor, useCursor, useSim } from "../sim";
+import { useSolidMeshes } from "../solidMesh";
 import { structureKey, useStore } from "../state/store";
 import { useTheme, type Theme } from "../theme";
 import type { EnvelopeShape, Geom, Mount, MountPointInfo, Part, Scene } from "../types";
@@ -74,6 +75,16 @@ function GeomMesh({ geom, look, edge }: { geom: Geom; look: Look; edge: string |
       </mesh>
       {geom.shape === "cylinder" && <WheelDress radius={a} half={b} />}
     </group>
+  );
+}
+
+// Corpo feito de uma peca da oficina: a malha vem no referencial do proprio corpo.
+function SolidMesh({ body, geometry, edge }: { body: string; geometry: THREE.BufferGeometry; edge: string | null }) {
+  return (
+    <mesh geometry={geometry} dispose={null} castShadow receiveShadow userData={{ body, solid: true }}>
+      <meshStandardMaterial {...LOOK.aluminum} />
+      {edge !== null && <Edges threshold={30} color={edge} raycast={noRaycast} />}
+    </mesh>
   );
 }
 
@@ -346,6 +357,7 @@ function SceneView(props: {
   const [target, setTarget] = useState<THREE.Object3D | null>(null);
   const sel = state.selection;
   const robot = state.doc?.robot;
+  const solidMeshes = useSolidMeshes(robot);
 
   // Pose de cada montagem no referencial do seu corpo, a partir do documento (o
   // servidor so devolve a posicao). Unidade que a interface nao le: fica a posicao
@@ -570,6 +582,7 @@ function SceneView(props: {
       {scene.bodies.map((name, i) => {
         const selected = sel?.kind === "body" && sel.name === name;
         const rest = scene.rest[i];
+        const solid = solidMeshes.byBody.get(name);
         return (
           <group
             key={name}
@@ -591,8 +604,11 @@ function SceneView(props: {
               });
             }}
           >
+            {solid && <SolidMesh body={name} geometry={solid} edge={selected ? theme.accent : null} />}
             {scene.geoms
-              .filter((g) => g.body === name)
+              // Com a malha da oficina, as malhas da fisica desse corpo (a da massa e
+              // as cascas de colisao) nao sao desenhadas.
+              .filter((g) => g.body === name && !(solid && g.shape === "mesh"))
               .map((g, k) => (
                 <GeomMesh
                   key={k}

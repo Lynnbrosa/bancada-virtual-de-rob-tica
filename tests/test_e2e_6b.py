@@ -547,7 +547,7 @@ def test_catalog_filters_by_text_and_category_and_draws_thumbnails(server, brows
     listed = page.get_by_test_id("palette-list")
     page.get_by_test_id(f"part-{MOTOR}").wait_for()
     total = int(listed.get_attribute("data-count"))
-    assert total == 3 + 27 + 1  # reais, ficticias e o cubo do teste
+    assert total == 4 + 27 + 1  # reais (com o material PLA), ficticias e o cubo do teste
     assert page.locator("[data-testid^='part-']").count() == total
 
     # Texto: modelo ou fabricante.
@@ -1032,6 +1032,119 @@ def test_local_part_model_replaces_the_envelope(server, browser, tmp_path):
     open_example(page)
     assert page.evaluate(models)["motor_de"] == "corpo"
     page.context.close()
+
+
+SHOP = "robo_4_rodas_oficina"
+# Malhas de corpos feitos na oficina que a vista esta desenhando: corpo, numero de
+# vertices e tamanho no referencial do corpo.
+SOLIDS = """() => {
+    const out = [];
+    // A vista ainda nao montou: nada desenhado.
+    if (!window.__bancadaView) return out;
+    window.__bancadaView.scene.traverse((o) => {
+        if (!o.isMesh || !o.userData.solid) return;
+        o.geometry.computeBoundingBox();
+        const b = o.geometry.boundingBox;
+        out.push({
+            body: o.userData.body,
+            count: o.geometry.attributes.position.count,
+            low: [b.min.x, b.min.y, b.min.z],
+            high: [b.max.x, b.max.y, b.max.z],
+        });
+    });
+    return out;
+}"""
+
+
+def open_shop_example(page):
+    page.get_by_test_id("open-project").select_option(SHOP)
+    page.get_by_test_id("tree-body-chassi").wait_for()
+    wait_checked(page)
+    wait_wired(page)
+    page.wait_for_function(f"() => ({SOLIDS})().length > 0", timeout=60_000)
+    page.wait_for_timeout(500)  # a vista 3D termina de desenhar
+
+
+def test_shop_example_draws_the_chassis_from_the_piece_mesh(server, browser):
+    """O exemplo com chassi da oficina abre pela lista, a placa e desenhada com a
+    malha da peca (e nao duas vezes), e o documento sai inteiro no YAML."""
+    pytest.importorskip("build123d", exc_type=ImportError)
+    page, outside, problems = open_page(browser, server, query="/?e2e")
+    open_shop_example(page)
+    listed = page.get_by_test_id("open-project").locator("option").all_inner_texts()
+    assert SHOP in listed and "robo_4_rodas" in listed
+
+    (plate,) = page.evaluate(SOLIDS)
+    assert plate["body"] == "chassi"
+    # Referencial da peca: origem no centro da face de baixo. 250 x 196 x 4 mm.
+    assert plate["low"] == pytest.approx([-0.125, -0.098, 0.0], abs=1e-5)
+    assert plate["high"] == pytest.approx([0.125, 0.098, 0.004], abs=1e-5)
+    # Uma caixa tem 36 vertices; os furos e os cantos arredondados dao milhares.
+    assert plate["count"] > 3000
+    # A malha da fisica do mesmo corpo nao e desenhada por cima.
+    assert (
+        page.evaluate(
+            """() => {
+                let n = 0;
+                window.__bancadaView.scene.traverse((o) => {
+                    if (o.isMesh && o.userData.body === 'chassi') n += 1;
+                });
+                return n;
+            }"""
+        )
+        == 1
+    )
+    assert page.get_by_test_id("error-panel").count() == 0
+
+    # O inspetor reconhece a forma e nao a troca sozinho.
+    page.get_by_test_id("tree-body-chassi").click()
+    assert page.get_by_test_id("field-shape").input_value() == "solido"
+    assert "placa_chassi" in page.get_by_test_id("solid-piece").inner_text()
+
+    # Editar e desfazer nao perdem as pecas embutidas: o YAML sai igual ao arquivo.
+    mass = page.get_by_test_id("field-mass")
+    mass.fill("610 g")
+    mass.press("Enter")
+    wait_checked(page)
+    page.get_by_test_id("undo").click()
+    wait_checked(page)
+    with page.expect_download() as download:
+        page.get_by_test_id("export-yaml").click()
+    exported = yaml.safe_load(Path(download.value.path()).read_text(encoding="utf-8"))
+    source = yaml.safe_load((ROOT / "examples" / SHOP / "robo.yaml").read_text(encoding="utf-8"))
+    assert exported == source
+
+    # E simula: a placa anda com o corpo.
+    set_ramp(page, "12 deg")
+    simulate(page, 2)
+    page.get_by_test_id("cota-distance").wait_for(state="attached")
+    assert len(page.evaluate(SOLIDS)) == 1
+    assert problems == [] and outside == [], (problems, outside)
+    page.context.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_screenshots_shop_example(server, browser, scheme):
+    """Captura do exemplo com chassi da oficina (web/screenshots/cena-oficina-*)."""
+    pytest.importorskip("build123d", exc_type=ImportError)
+    SHOTS.mkdir(exist_ok=True)
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme=scheme)
+    page = context.new_page()
+    problems = []
+    page.on("pageerror", lambda exc: problems.append(str(exc)))
+    page.goto(server + "/?e2e")
+    page.get_by_test_id("palette").wait_for()
+    open_shop_example(page)
+    set_ramp(page, "12 deg")
+    simulate(page, 3)
+    page.get_by_test_id("timeline-scrubber").fill("1.8")
+    page.mouse.move(5, 5)
+    page.wait_for_timeout(800)
+    target = SHOTS / f"cena-oficina-{scheme}-1440.png"
+    page.screenshot(path=str(target))
+    assert target.stat().st_size > 20_000
+    assert problems == []
+    context.close()
 
 
 @pytest.mark.parametrize(

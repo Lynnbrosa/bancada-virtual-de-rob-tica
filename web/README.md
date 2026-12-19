@@ -72,7 +72,9 @@ regrava as capturas de `web/screenshots/` (editor e simulação, temas claro e
 escuro, 1440 x 900). `tests/test_e2e_6b.py` cobre o catálogo, o encaixe, a vista
 elétrica, as cotas da cena, o cartão de veredito e o modelo 3D local da peça, e
 grava `cena-3d-*.png`, `cena-3d-repouso-*.png`, `catalogo-3d-*.png` e
-`eletrica-*.png` (1440 e 1024 de largura, temas claro e escuro). Os dois arquivos
+`eletrica-*.png` (1440 e 1024 de largura, temas claro e escuro). Também abre o
+exemplo `robo_4_rodas_oficina`, confere que o chassi é desenhado com a malha da
+peça da oficina e grava `cena-oficina-*-1440.png`. Os dois arquivos
 sobem o servidor com `BANCADA_MODELS_DIR` numa pasta vazia, para a vista desenhar
 o mesmo corpo em qualquer máquina.
 
@@ -98,6 +100,9 @@ o mesmo corpo em qualquer máquina.
 - `src/partModel.ts`: o modelo 3D real da peça (`GET /api/parts/{id}/model.glb`),
   pedido só para as peças que o servidor lista em `GET /api/parts/models`; sem
   modelo local a peça fica com o envelope.
+- `src/solidMesh.ts`: a malha dos corpos feitos na oficina (`shape: solido`),
+  pedida a `POST /api/robot/meshes` quando a forma muda. Enquanto ela não chega,
+  a vista desenha a malha da física que vem na cena.
 - `src/components/SceneDress.tsx`: a luz de ambiente, o piso como tapete de
   medida (grade de 10 mm, marcada a cada 100 mm, numerada em mm), a cota do
   ângulo da rampa, o rastro e a cota da distância durante a reprodução.

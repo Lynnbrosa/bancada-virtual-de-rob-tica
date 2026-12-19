@@ -1,0 +1,185 @@
+# GERADO por gerar.py; nao edite a mao (rode o script de novo).
+# Robo de 4 rodas com a estrutura feita de pecas da oficina. Mesmos motores,
+# drivers, bateria, fios, juntas e rodas do robo_4_rodas. Mesmas massas: chassi de
+# 600 g (aqui uma placa furada) e rodas de 30 g.
+# Massas e cotas da estrutura sao escolhas de projeto; nada foi fabricado.
+# Poses no referencial do robo: x para a frente, z para cima, z = 0 no chao.
+schema_version: 2
+name: robo_4_rodas_oficina
+bodies:
+- name: chassi
+  geometry: {shape: solido, piece: placa_chassi}
+  pose:
+    xyz: [0 mm, 0 mm, 61.5 mm]
+    rpy: [0 deg, 0 deg, 0 deg]
+  mass: 600 g
+- name: roda_de
+  geometry: {shape: cylinder, radius: 45 mm, length: 10 mm}
+  pose:
+    xyz: [90 mm, 110 mm, 45 mm]
+    rpy: [-90 deg, 0 deg, 0 deg]
+  mass: 30 g
+- name: roda_dd
+  geometry: {shape: cylinder, radius: 45 mm, length: 10 mm}
+  pose:
+    xyz: [90 mm, -110 mm, 45 mm]
+    rpy: [-90 deg, 0 deg, 0 deg]
+  mass: 30 g
+- name: roda_te
+  geometry: {shape: cylinder, radius: 45 mm, length: 10 mm}
+  pose:
+    xyz: [-90 mm, 110 mm, 45 mm]
+    rpy: [-90 deg, 0 deg, 0 deg]
+  mass: 30 g
+- name: roda_td
+  geometry: {shape: cylinder, radius: 45 mm, length: 10 mm}
+  pose:
+    xyz: [-90 mm, -110 mm, 45 mm]
+    rpy: [-90 deg, 0 deg, 0 deg]
+  mass: 30 g
+joints:
+- name: eixo_de
+  type: hinge
+  parent: chassi
+  child: roda_de
+  axis: [0, 0, 1]
+- name: eixo_dd
+  type: hinge
+  parent: chassi
+  child: roda_dd
+  axis: [0, 0, 1]
+- name: eixo_te
+  type: hinge
+  parent: chassi
+  child: roda_te
+  axis: [0, 0, 1]
+- name: eixo_td
+  type: hinge
+  parent: chassi
+  child: roda_td
+  axis: [0, 0, 1]
+mounts:
+- name: bateria
+  part: generico.lipo-3s-2200mah-30c
+  body: chassi
+  pose:
+    xyz: [0 mm, 0 mm, 37.5 mm]
+    rpy: [0 deg, 0 deg, 0 deg]
+- name: driver_dianteiro
+  part: pololu.dual-vnh5019-shield
+  body: chassi
+  pose:
+    xyz: [60 mm, 0 mm, 70.5 mm]
+- name: driver_traseiro
+  part: pololu.dual-vnh5019-shield
+  body: chassi
+  pose:
+    xyz: [-60 mm, 0 mm, 70.5 mm]
+- name: motor_de
+  part: pololu.37d-12v-50-1-encoder
+  body: chassi
+  pose:
+    xyz: [90 mm, 94.5 mm, 38 mm]
+    rpy: [-90 deg, 0 deg, 0 deg]
+  drives_joint: eixo_de
+- name: motor_dd
+  part: pololu.37d-12v-50-1-encoder
+  body: chassi
+  pose:
+    xyz: [90 mm, -94.5 mm, 38 mm]
+    rpy: [-90 deg, 0 deg, 180 deg]
+  drives_joint: eixo_dd
+- name: motor_te
+  part: pololu.37d-12v-50-1-encoder
+  body: chassi
+  pose:
+    xyz: [-90 mm, 94.5 mm, 38 mm]
+    rpy: [-90 deg, 0 deg, 0 deg]
+  drives_joint: eixo_te
+- name: motor_td
+  part: pololu.37d-12v-50-1-encoder
+  body: chassi
+  pose:
+    xyz: [-90 mm, -94.5 mm, 38 mm]
+    rpy: [-90 deg, 0 deg, 180 deg]
+  drives_joint: eixo_td
+wires:
+- {id: w1, a: driver_dianteiro.VIN, b: bateria.POS}
+- {id: w2, a: driver_dianteiro.GND, b: bateria.NEG}
+- {id: w3, a: driver_traseiro.VIN, b: bateria.POS}
+- {id: w4, a: driver_traseiro.GND, b: bateria.NEG}
+- {id: w5, a: motor_de.M1, b: driver_dianteiro.M1A}
+- {id: w6, a: motor_de.M2, b: driver_dianteiro.M1B}
+- {id: w7, a: motor_dd.M1, b: driver_dianteiro.M2A}
+- {id: w8, a: motor_dd.M2, b: driver_dianteiro.M2B}
+- {id: w9, a: motor_te.M1, b: driver_traseiro.M1A}
+- {id: w10, a: motor_te.M2, b: driver_traseiro.M1B}
+- {id: w11, a: motor_td.M1, b: driver_traseiro.M2A}
+- {id: w12, a: motor_td.M2, b: driver_traseiro.M2B}
+pieces:
+  placa_chassi:
+    schema_version: 1
+    name: placa_chassi
+    material: generico.pla
+    params: {comprimento: 250 mm, largura: 196 mm, espessura: 4 mm, raio_canto: 3 mm, passo: 40 mm, d_furo: 3.4
+        mm}
+    features:
+    - id: esb_placa
+      op: esboco
+      plane: XY
+      offset: 0 mm
+      entities:
+      - retangulo:
+          w: comprimento
+          h: largura
+          center: [0 mm, 0 mm]
+          mode: somar
+    - {id: placa, op: extrudar, sketch: esb_placa, distance: espessura, reverse: false, symmetric: false}
+    - id: cantos
+      op: filete
+      target: placa
+      edges: {paralelas_a: Z}
+      r: raio_canto
+    - id: esb_furo
+      op: esboco
+      plane: XY
+      offset: -1 mm
+      entities:
+      - circulo:
+          d: d_furo
+          center: [-4 * passo / 2, -2 * passo / 2]
+          mode: somar
+    - {id: pino, op: extrudar, sketch: esb_furo, distance: espessura + 2 * 1 mm, reverse: false, symmetric: false}
+    - id: fileira
+      op: padrao_linear
+      of: pino
+      n: 5
+      step: [passo, 0 mm, 0 mm]
+    - id: grade
+      op: padrao_linear
+      of: fileira
+      n: 3
+      step: [0 mm, passo, 0 mm]
+    - id: chassi
+      op: subtracao
+      target: cantos
+      tools: [grade]
+    mounts:
+    - name: fundo
+      type: face
+      at:
+        xyz: [0.0, 0.0, 0.0]
+        unit: mm
+        axis: [0.0, 0.0, -1.0]
+        ref: [1.0, 0.0, 0.0]
+        source: {note: cota de projeto do modelo paramétrico da bancada chassis_plate}
+        confidence: estimado
+    - name: topo
+      type: face
+      at:
+        xyz: [0.0, 0.0, 4.0]
+        unit: mm
+        axis: [0.0, 0.0, 1.0]
+        ref: [1.0, 0.0, 0.0]
+        source: {note: cota de projeto do modelo paramétrico da bancada chassis_plate}
+        confidence: estimado

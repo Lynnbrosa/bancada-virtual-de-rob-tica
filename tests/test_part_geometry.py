@@ -30,8 +30,10 @@ def _validate(data: dict):
 def test_the_three_real_parts_have_body_and_pins():
     lib = load_library(REAL)
     assert not lib.errors
-    assert len(lib.parts) == 3
-    for part in lib.parts.values():
+    # Materiais (parts/materiais) nao tem corpo nem pinos.
+    parts = [p for p in lib.parts.values() if p.category != "material"]
+    assert len(parts) == 3
+    for part in parts:
         assert part.frame, part.id
         assert part.envelope, part.id
         assert part.pins, part.id

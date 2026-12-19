@@ -10,6 +10,8 @@ Rotas (todas sob /api):
     POST /export            documento -> texto YAML
     POST /template/wheeled  cotas -> descricao do robo
     POST /check             robo + cenario -> erros, cena 3D, lista de materiais
+    POST /robot/meshes      robo -> malha de desenho de cada corpo feito na oficina
+    GET  /parts/models, /parts/{id}/model.glb   modelo 3D local da peca, se houver
     POST /wiring            robo -> achados das ligacoes eletricas (sem compilar)
     POST /wiring/expand     robo -> fios de terminal trocados por fios de pino
     POST /fit               dois pontos de fixacao -> pose do encaixe ou o motivo
@@ -47,7 +49,7 @@ from bancada.parts.spec import field_specs
 from bancada.robot import fit as fit_mod
 from bancada.robot.bom import bill_of_materials
 from bancada.robot.compile import CompileError, compile_robot, rotation_from_rpy
-from bancada.robot.schema import Mesh, Pose, Robot
+from bancada.robot.schema import Mesh, Pose, Robot, Solid
 from bancada.robot.wiring import (
     WiringError,
     check_motor_supply,
@@ -63,6 +65,12 @@ FRAME_RATE = 60.0  # quadros por segundo de simulacao transmitidos
 MAX_DURATION = 120.0  # s; limite de uma simulacao pedida pela interface
 RAMP_UP_TIME = 1.0  # s; o comando sobe em rampa para nao dar tranco na partida
 PROJECT_FILES = {"robot": "robo.yaml", "scenario": "rampa.yaml", "mission": "missao.yaml"}
+# Malha de desenho das pecas da oficina: deflexao em mm. E so para a tela; a malha
+# da fisica e a de bancada.robot.solid (0,01 mm). Com 0,05 mm um furo de 3,4 mm sai
+# com cerca de 20 lados.
+DRAW_DEFLECTION_MM = 0.05
+DRAW_MESH_DIGITS = 6  # casas em metros: 1 micrometro
+DRAW_MESH_CACHE = 64  # pecas guardadas em memoria
 
 
 class _Stopped(Exception):
@@ -356,6 +364,59 @@ def create_app(
                     status_code=404, detail=f"o modelo local não pôde ser convertido: {exc}"
                 ) from exc
         return FileResponse(glb, media_type="model/gltf-binary")
+
+    # Malha de desenho dos corpos `shape: solido`. A cena de /api/check tambem traz
+    # malhas, mas sao as da fisica: recentradas pelo MuJoCo, misturadas com as cascas
+    # de colisao e so existem quando o robo inteiro compila. Aqui a peca e construida
+    # pelo kernel de CAD e devolvida no proprio referencial, que e o do corpo.
+    draw_meshes: dict[str, dict] = {}
+    draw_lock = threading.Lock()
+
+    @app.post("/api/robot/meshes")
+    def robot_meshes(req: DocumentRequest) -> dict:
+        """`bodies`: corpo -> peca. `meshes`: peca -> vertices (x, y, z em metros, no
+        referencial da peca) e faces (tres indices por triangulo, normal para fora).
+        `errors`: peca -> motivo, para a peca que nao pode ser construida."""
+        from bancada import cad
+        from bancada.robot.solid import SolidError, piece_doc
+
+        robot = _parse(Robot, req.document, "robot")
+        bodies: dict[str, str] = {}
+        meshes: dict[str, dict] = {}
+        errors: dict[str, str] = {}
+        for body in robot.bodies:
+            if not isinstance(body.geometry, Solid):
+                continue
+            name = body.geometry.piece
+            bodies[body.name] = name
+            if name in meshes or name in errors:
+                continue
+            try:
+                doc = piece_doc(robot, name, workspace)
+                # A chave cobre parametros e features; material e nome ficam de fora,
+                # e nenhum dos dois muda a forma.
+                key = cad.cache_key(doc)
+                with draw_lock:
+                    mesh = draw_meshes.get(key)
+                if mesh is None:
+                    vertices, faces = cad.tessellate(cad.build_solid(doc).solid, DRAW_DEFLECTION_MM)
+                    mesh = {
+                        "vertices": [
+                            round(float(v) * 1e-3, DRAW_MESH_DIGITS)
+                            for v in np.asarray(vertices).ravel()
+                        ],
+                        "faces": [int(i) for i in np.asarray(faces).ravel()],
+                    }
+                    with draw_lock:
+                        while len(draw_meshes) >= DRAW_MESH_CACHE:
+                            draw_meshes.pop(next(iter(draw_meshes)))
+                        draw_meshes[key] = mesh
+                meshes[name] = mesh
+            except cad.FeatureError as exc:
+                errors[name] = f"feature '{exc.feature_id}': {exc.reason}"
+            except (SolidError, cad.CadError, cad.ExprError) as exc:
+                errors[name] = str(exc)
+        return {"bodies": bodies, "meshes": meshes, "errors": errors}
 
     @app.get("/api/projects")
     def projects() -> list[str]:
