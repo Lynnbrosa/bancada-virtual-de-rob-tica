@@ -52,6 +52,10 @@ structure = [
     "scikit-fem>=12",
     "pytetwild<0.3",
 ]
+# Lote na GPU (Fase 7): MuJoCo Warp, Apache-2.0. Versao casada com o mujoco.
+gpu = [
+    "mujoco-warp==4.2.0",
+]
 
 [project.scripts]
 bancada = "bancada.cli:main"

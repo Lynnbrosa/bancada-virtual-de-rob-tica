@@ -1,0 +1,30 @@
+# Mundo ficticio de teste: tanque raso com agua doce parada.
+name: tanque
+world:
+  type: water
+  level: 0.5 m
+  density:
+    value: 998
+    unit: kg/m^3
+    source:
+      note: "agua doce a 20 degC, valor de tabela arredondado; ficticio para o teste"
+    confidence: estimado
+  viscosity:
+    value: 1.0
+    unit: mPa*s
+    source:
+      note: "agua doce a 20 degC, valor de tabela arredondado; ficticio para o teste"
+    confidence: estimado
+  drag_coefficients:
+    box:
+      value: 1.1
+      unit: dimensionless
+      source:
+        note: "valor ficticio, escolhido para o teste"
+      confidence: estimado
+  friction:
+    value: 0.5
+    unit: dimensionless
+    source:
+      note: "valor ficticio, escolhido para o teste"
+    confidence: estimado

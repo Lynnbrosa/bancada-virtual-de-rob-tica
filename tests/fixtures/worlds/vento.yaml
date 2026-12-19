@@ -1,0 +1,17 @@
+# Mundo ficticio de teste: piso plano com vento lateral.
+name: vento_lateral
+world:
+  type: wind
+  velocity: [0 m/s, 8 m/s, 0 m/s]
+  air_density:
+    value: 1.2
+    unit: kg/m^3
+    source:
+      note: "ar ao nivel do mar a 20 degC, valor de tabela arredondado; ficticio para o teste"
+    confidence: estimado
+  friction:
+    value: 0.7
+    unit: dimensionless
+    source:
+      note: "valor ficticio, escolhido para o teste"
+    confidence: estimado

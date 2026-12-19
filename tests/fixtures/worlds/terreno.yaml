@@ -1,0 +1,16 @@
+# Mundo ficticio de teste: terreno irregular procedural.
+name: terreno_irregular
+world:
+  type: terrain
+  seed: 7
+  amplitude: 30 mm          # valor RMS da altura
+  correlation_length: 0.4 m
+  length: 8 m
+  width: 6 m
+  flat_radius: 0.3 m
+  friction:
+    value: 0.7
+    unit: dimensionless
+    source:
+      note: "valor ficticio, escolhido para o teste"
+    confidence: estimado

@@ -1,0 +1,17 @@
+# Mundo ficticio de teste: cano inclinado, o robo anda por dentro.
+name: cano_inclinado
+world:
+  type: pipe
+  inner_diameter: 300 mm
+  length: 4 m
+  angle: 10 deg
+  wall_thickness: 5 mm
+  segments: 32
+  start: 0.5 m
+  material: PVC
+  friction:
+    value: 0.5
+    unit: dimensionless
+    source:
+      note: "valor ficticio, escolhido para o teste"
+    confidence: estimado
