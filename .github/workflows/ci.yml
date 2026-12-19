@@ -64,6 +64,23 @@ jobs:
         env:
           BANCADA_CAD_REQUIRED: "1"
 
+  # Estrutura (Fase 8): elementos finitos contra a teoria de vigas. Sem o extra os
+  # testes pulam, entao o job instala o extra e confere que ele importa.
+  structure:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --extra dev --extra structure
+      - run: uv run python -c "import skfem, pytetwild"
+      - run: uv run pytest tests/test_structure_fem.py tests/test_structure_mesh.py tests/test_structure_verdict.py tests/test_structure_printed.py tests/test_structure_loads.py -v -rs
+
   # Eletronica (Fase 8): divisor, filtro RC e ponte H no ngspice contra a formula.
   # So em Linux: o ngspice vem do apt. Com BANCADA_NGSPICE_REQUIRED os testes falham
   # em vez de pular, para um job verde provar alguma coisa.

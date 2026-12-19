@@ -117,6 +117,10 @@ ingest = [
     { name = "anthropic" },
     { name = "pdfplumber" },
 ]
+structure = [
+    { name = "pytetwild" },
+    { name = "scikit-fem" },
+]
 web = [
     { name = "fastapi" },
     { name = "uvicorn", extra = ["standard"] },
@@ -140,15 +144,17 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.7,<3" },
     { name = "pyserial", marker = "extra == 'hil'", specifier = ">=3.5" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
+    { name = "pytetwild", marker = "extra == 'structure'", specifier = "<0.3" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "reportlab", marker = "extra == 'dev'", specifier = ">=4" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
+    { name = "scikit-fem", marker = "extra == 'structure'", specifier = ">=12" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'dev'", specifier = ">=0.30" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'web'", specifier = ">=0.30" },
     { name = "ziglang", marker = "extra == 'dev'", specifier = ">=0.15" },
     { name = "ziglang", marker = "extra == 'firmware'", specifier = ">=0.15" },
 ]
-provides-extras = ["dev", "firmware", "hil", "ingest", "web", "e2e", "cad"]
+provides-extras = ["dev", "firmware", "hil", "ingest", "web", "e2e", "cad", "structure"]
 
 [[package]]
 name = "bd-materials"
@@ -1890,6 +1896,21 @@ wheels = [
 ]
 
 [[package]]
+name = "pytetwild"
+version = "0.2.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0b/b0/6fd3f4f4df2ce882d12a610913631a7e5bad8e31672dfe2a9836f22c5e4c/pytetwild-0.2.3.tar.gz", hash = "sha256:406c8dd06d0c2e0860a7715af370fd6832abdd1362d909f2f954d90426f37446", size = 2615001, upload-time = "2026-02-04T15:40:49.604Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fe/98/1383bb1205fe928093dd9893d55675c46a5ba237b5d01ead5f991e185ee1/pytetwild-0.2.3-cp312-abi3-macosx_15_0_arm64.whl", hash = "sha256:c3082a789262d358c5f471785e7d70204f2e65132f360e979aa201c8db2cbff5", size = 2391126, upload-time = "2026-02-04T15:40:41.811Z" },
+    { url = "https://files.pythonhosted.org/packages/9f/f0/edca864530a697c1b96dd4c604f48cd51706c28f114f227acd7291e632ff/pytetwild-0.2.3-cp312-abi3-macosx_15_0_x86_64.whl", hash = "sha256:e692f956f4db511d27521049377a449ccc962224527d0b27c8e3703c3523296b", size = 2755788, upload-time = "2026-02-04T15:40:43.339Z" },
+    { url = "https://files.pythonhosted.org/packages/84/ea/1db79f6b3379f964ee8c8bcf0651c4b62ac96d5c34a9cba5daffc43dcc6b/pytetwild-0.2.3-cp312-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:ad6617e4d01f695bee0e246a2d7ef986282f5967afe11e06129ae4e6f00e2022", size = 3097328, upload-time = "2026-02-04T15:40:45.679Z" },
+    { url = "https://files.pythonhosted.org/packages/e1/06/458cee4b67eee745bac68c06898954d1d111fa65ed0899ecfe5fdfd2bd67/pytetwild-0.2.3-cp312-abi3-win_amd64.whl", hash = "sha256:b6174cb7595e8a06926a2114d7a845990cf9082a505ba91d26b742ecfb4b9b87", size = 2107659, upload-time = "2026-02-04T15:40:47.272Z" },
+]
+
+[[package]]
 name = "python-dotenv"
 version = "1.2.4"
 source = { registry = "https://pypi.org/simple" }
@@ -2013,6 +2034,19 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/68/99/0965ccbdb7243221b33c89b9a7a4fbe58b3097794eeef86bd38afd405b47/ruff-0.17.8-py3-none-win32.whl", hash = "sha256:50575bffb2dca4d030675804713f9530aa96d5051af66311d42e5d791c80fdbe", size = 10031236, upload-time = "2026-12-17T17:07:16.763Z" },
     { url = "https://files.pythonhosted.org/packages/78/5d/dea1523ad4c93242561f12253f1abf8007da8f065670190e1262fc6144a5/ruff-0.17.8-py3-none-win_amd64.whl", hash = "sha256:8113402adfdac5d658656755bc8c56f457d28a9396aa6668c97d14df7f6a46d2", size = 10492674, upload-time = "2026-12-17T17:07:19.532Z" },
     { url = "https://files.pythonhosted.org/packages/e8/96/70da578a24876784bc3f79f4b7a1fa1b62e223d5583df41edd8794b23929/ruff-0.17.8-py3-none-win_arm64.whl", hash = "sha256:905fbc444636ab1625d9344b7a73053224a1012d18341d589cdce69b8f924c04", size = 9975276, upload-time = "2026-12-17T17:07:22.226Z" },
+]
+
+[[package]]
+name = "scikit-fem"
+version = "12.0.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "scipy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/a7/5f/77643ece20e33a770fdfb6cafb9b2a5a1dd51b8a1ee1d3dc5bac8c72bdfa/scikit_fem-12.0.2.tar.gz", hash = "sha256:0a38764cdb93411c5a994451c22c1da07808ebabf920f462c6253f78f5703f8a", size = 130353, upload-time = "2026-06-05T20:45:50.903Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5b/13/d46cf943bd1b04b1b010094eb08493d6660c99c49652fa46cf7c3bf36ab5/scikit_fem-12.0.2-py3-none-any.whl", hash = "sha256:34cd891f80072c0c1eb759a2371e82f0eeec91ff7c08acab96d27b6edbbe1b05", size = 178478, upload-time = "2026-06-05T20:45:49.084Z" },
 ]
 
 [[package]]

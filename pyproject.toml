@@ -46,6 +46,12 @@ cad = [
     "build123d>=0.14,<0.15",
     "coacd>=1.0.14",
 ]
+# Elementos finitos (Fase 8). pytetwild preso abaixo de 0.3: da 0.3 em diante ele
+# importa pyvista (e com ele o vtk) ao ser importado, embora o declare opcional.
+structure = [
+    "scikit-fem>=12",
+    "pytetwild<0.3",
+]
 
 [project.scripts]
 bancada = "bancada.cli:main"
