@@ -1,0 +1,48 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para a biblioteca. As URLs sao example.com de proposito.
+id: teste.motor-ficticio
+category: dc_gearmotor
+manufacturer: Teste
+model: MOTOR-FICTICIO-1
+review_status: nao_revisado
+nominal_voltage:
+  value: 12
+  unit: V
+  source: {url: "https://example.com/motor.pdf", page: 1}
+  confidence: datasheet
+no_load_speed:
+  value: 100
+  unit: rpm
+  source: {url: "https://example.com/motor.pdf", page: 2}
+  confidence: datasheet
+  tol_rel: 0.1
+no_load_current:
+  value: 200
+  unit: mA
+  source: {url: "https://example.com/motor.pdf", page: 2}
+  confidence: datasheet
+stall_torque:
+  value: 10
+  unit: kgf*cm
+  source: {url: "https://example.com/motor.pdf", page: 2}
+  confidence: datasheet
+stall_current:
+  value: 5
+  unit: A
+  source: {url: "https://example.com/motor.pdf", page: 2}
+  confidence: datasheet
+gear_ratio:
+  value: 50
+  unit: dimensionless
+  source: {url: "https://example.com/motor.pdf", page: 1}
+  confidence: datasheet
+mass:
+  value: 100
+  unit: g
+  source: {note: "pesado em balanca de cozinha, resolucao 1 g (exemplo de teste)"}
+  confidence: medido
+offers:
+  - supplier: Loja Teste
+    price: 50.0
+    currency: BRL
+    checked_on: 2026-12-18

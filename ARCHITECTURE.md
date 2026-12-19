@@ -1,0 +1,338 @@
+# ARCHITECTURE
+
+Bancada virtual de robótica. Nome do pacote: `bancada`.
+
+Estado deste documento: Fase 0 aprovada em 2026-12-18, com as decisões D1 a D6 registradas na seção 12. Nada além da Fase 0 foi construído.
+Pesquisa feita em 2026-12-18. Versões e licenças abaixo foram lidas nessa data nas páginas indicadas; o que não foi confirmado em fonte primária está marcado como "não verificado".
+
+## 1. A regra que segura tudo
+
+Cada número que o software mostra vem de uma destas três origens, e o software sabe dizer qual:
+
+1. uma peça com fonte (URL do datasheet e página),
+2. uma física testada contra caso analítico,
+3. um teste real calibrado.
+
+Consequências práticas, já refletidas nos schemas da Fase 0:
+
+- Todo parâmetro de peça é um `Quantity`: valor, unidade, fonte, confiança (`datasheet`, `medido`, `estimado`) e tolerância. `datasheet` sem URL não valida. `medido` e `estimado` sem nota explicando o método não validam.
+- Unidade errada não valida: um campo de torque recusa "12 V".
+- Número sem unidade não valida: cota de projeto é texto ("120 mm"), nunca `120`.
+- Um veredito herda a pior confiança entre os parâmetros do gargalo e diz se usou peça não revisada.
+- Modelo físico que ainda não passou em caso analítico ou medição produz status `nao_validado`, nunca `passa`.
+
+## 2. Arsenal
+
+Consultei `Lynnbrosa/arsenal` (cópia local, `INDEX.md` e os ramos IA e ML, 3D e Blender, Código).
+
+Não existe ramo nem Núcleo de robótica ou simulação física. Nenhuma skill do acervo cobre MuJoCo, URDF, KiCad, ngspice, firmware embarcado ou elementos finitos. Nenhum estilo visual se aplica à Fase 0 (não há entrega visual).
+
+O que se aplica, por fase:
+
+| Skill do Arsenal | Onde entra |
+|---|---|
+| `probabl-skills:python-env-manager`, `probabl-skills:python-code-style` | Fase 0: ambiente com uv, estilo com ruff |
+| `wshobson-agents/python-testing-patterns`, `wshobson-agents/github-actions-templates` | Fase 0: pytest e CI |
+| `superpowers:test-driven-development` | Todas as fases: teste analítico antes da fórmula |
+| `scientific-agent-skills/optimize-for-gpu` | Fases 6 e 7 |
+| `scientific-agent-skills/lab-hardware-cad` (build123d, STEP/STL) | Fases 8 e 9 |
+| `scientific-agent-skills/pufferlib`, `stable-baselines3` | Fase 7, como referência; a recomendação é RSL-RL (seção 4) |
+| `wshobson-agents/fastapi-templates`, `open-design/skills/threejs` | Fase 5 |
+| `unslop`, `design-taste-frontend`, `frontend-design` | Fase 5 e relatório HTML da Fase 2 (toda entrega visual) |
+
+Sugestão para o inbox do Arsenal: criar um ramo de robótica e simulação com o que esta pesquisa levantou.
+
+## 3. Achados que mudam decisões já tomadas
+
+Três decisões do prompt original não se sustentavam como escritas neste PC. Cada uma virou decisão explícita, aprovada na seção 12. A evidência fica registrada aqui.
+
+**MJX com JAX não usa a GPU no Windows nativo.** A documentação do JAX lista GPU NVIDIA em Windows nativo como "no" e em WSL2 como "experimental"; os wheels CUDA são só de Linux ([docs.jax.dev](https://docs.jax.dev/en/latest/installation.html)). Este PC não tem nenhuma distro WSL instalada. Além disso, a própria documentação do MuJoCo hoje posiciona MJX-JAX para cenas pequenas e gradientes aproximados e aponta o resto para MuJoCo Warp ([mjx](https://mujoco.readthedocs.io/en/latest/mjx.html)); o Brax foi descontinuado em favor de Warp mais Playground ([brax](https://github.com/google/brax)).
+
+Testei a alternativa neste PC, em Windows nativo, Python 3.12, `mujoco` 4.2.0, `mujoco-warp` 4.2.0, `warp-lang` 1.20.1, RTX 5060 de 8 GB:
+
+| Mundos em paralelo | Passos por segundo | Altura final (CPU: 0,0484 m) |
+|---|---|---|
+| 1024 | 325 mil | 0,0484 m |
+| 4096 | 1,33 milhão | 0,0484 m |
+
+A cena é uma caixa caindo num plano, a mais simples possível. O teste prova que o caminho funciona nesta máquina e bate com o MuJoCo de CPU; não prova desempenho com um robô de verdade. O tamanho de lote que cabe em 8 GB será medido por robô, não prometido.
+
+**PySpice está parado.** Última versão 1.5, de maio de 2021, README diz "até ngspice 34" (o atual é 47), licença GPLv3 ([PySpice](https://github.com/PySpice-org/PySpice)).
+
+**Python 3.11 ficou apertado como piso.** As versões atuais de pint (0.26.2), build123d (0.15.0), dolfinx e MuJoCo Playground exigem 3.12 ou mais.
+
+## 4. Estado da arte: o que reaproveitar
+
+### Física
+
+| Ferramenta | Versão, licença | Reaproveitar | Não reaproveitar, e por quê |
+|---|---|---|---|
+| MuJoCo | 4.2.0 (2026-12-16), Apache-2.0. Wheels para Windows, cp311 a cp315 | Núcleo de física de referência (CPU). `mjSpec` para montar o modelo em código. Heightfield, sensores, câmeras | O atuador de motor DC embutido (3.7.0) não modela barramento compartilhado com bateria; usamos atuador de torque e o nosso modelo elétrico. Atenção: a 4.0 removeu `composite` e o plugin `cable` |
+| MuJoCo MJX (JAX) | 4.2.0, Apache-2.0 | Segundo backend em lote, só em Linux ou nuvem, quando precisar de gradiente | Sem GPU no Windows nativo. Sem flex, sem SDF, cilindro só colide com primitiva, malhas convexas limitadas a dezenas de vértices, até 10x mais lento que o C em cena única |
+| MuJoCo Warp | 4.2.0, Apache-2.0. PyPI marca "Alpha"; o changelog do MuJoCo 3.5.0 o tornou oficial | Backend em lote padrão: roda no Windows nativo (testado), cobre todas as juntas, geoms, tendões, fluido e sensores | Sem solver PGS nem noslip, precisão float32, diferenciação experimental. Por isso todo resultado em lote é validado contra a CPU |
+| MuJoCo Playground | 1.1.1, Apache-2.0, Python 3.12+ | Referência de ambientes e de treino com RSL-RL sobre Warp | Não vira dependência. Suporte a Windows não verificado |
+| Newton | 1.9.0 (2026-12-10), Apache-2.0, Linux Foundation | Candidato futuro para lama por MPM acoplado ao MuJoCo Warp | Superfície de API grande demais para o núcleo da Fase 1 |
+| Genesis | 1.6.0, Apache-2.0 | Nada no núcleo. Referência futura para corpo mole | Os números de velocidade divulgados foram contestados ([análise](https://stoneztao.substack.com/p/the-new-hyped-genesis-simulator-is)); não é base para vereditos |
+| Isaac Sim, Isaac Lab | Sim 6.3.0 (núcleo Apache-2.0, Kit e assets com licença NVIDIA); Lab 3.0.0 | No máximo alvo de exportação para nuvem | Mínimo oficial é RTX 4080 com 16 GB ([requisitos](https://docs.isaacsim.omniverse.nvidia.com/latest/installation/requirements.html)); a RTX 5060 de 8 GB fica abaixo |
+| Drake | 1.60.0, BSD-3 | Plugin opcional em Linux para otimização de trajetória | Sem wheels para Windows |
+| Gazebo | Jetty (LTS), suporte a Windows "best effort" | Só como alvo de exportação SDF e ponte ROS 2 | Segundo motor de física duplicaria a validação |
+| PyBullet | 3.2.7 (2025-01), zlib | Nada | Wheels atuais só para Linux e até cp311. Evitar |
+
+### Circuito e eletrotérmico
+
+| Ferramenta | Versão, licença | Reaproveitar | Não reaproveitar, e por quê |
+|---|---|---|---|
+| ngspice | 47 (2026-08-11), BSD modificada. Binário e DLL para Windows | Simulador de circuito. `ngSpice_Init_Sync` e fontes `EXTERNAL` permitem passo travado com a física ([sharedspice.h](https://sourceforge.net/p/ngspice/ngspice/ci/master/tree/src/include/ngspice/sharedspice.h)) | `d_cosim` é para HDL digital, não serve de gancho de física. Sintaxe exata das fontes externas ainda não lida no manual |
+| PySpice | 1.5 (2021), GPLv3 | Nada | Parado; ver seção 3 |
+| spicelib | 1.6.4 (2026-10), GPL-3.0 | Referência de como ler arquivos `.raw` | Importar GPL contamina a licença do projeto. Camada própria: subprocesso para lote, `ctypes` na DLL para passo travado |
+| KiCad | 10.0.9 | `kicad-cli sch export netlist` roda sem interface ([cli](https://docs.kicad.org/10.0/en/cli/cli.html)). SKiDL 3.0.0 (MIT) gera esquema editável | API IPC no KiCad 10 exige a interface aberta e cobre só PCB. `kiutils` e `kicad-skip` sem versão desde 2024 |
+| OpenModelica | 1.27.1, AGPL para não membros | FMPy como importador opcional de FMU | Dependência externa pesada e AGPL para resolver EDOs de primeira ordem que cabem em 50 linhas de Python auditável |
+
+### Estrutura, CAD e malha
+
+| Ferramenta | Versão, licença | Reaproveitar | Não reaproveitar, e por quê |
+|---|---|---|---|
+| FEniCSx (dolfinx) | 0.12.0, LGPL-3.0 | Backend opcional em Linux para casos grandes | Fora do PyPI principal; no Windows vem sem PETSc. Não passa no requisito "roda no Windows" |
+| scikit-fem | 12.0.2, BSD-3, Python puro | Elasticidade linear em tetraedros, instala por pip no Windows | Exemplo pronto é em hexaedros; a troca de elemento precisa ser verificada contra viga analítica |
+| pytetwild, tetgen | 0.4.2 (MPL-2.0), 0.8.4 | Gerar tetraedros a partir de STL | Gmsh tem conflito de licença entre site (GPL com exceção) e PyPI (AGPL); só por subprocesso, se for usado |
+| build123d | 0.15.0 (2026-12-18), Apache-2.0, Python 3.12+ | Gerar peças paramétricas, STEP, STL, 3MF | Suporte a 3MF não reconfirmado nesta pesquisa |
+| CadQuery | 2.8.0, Apache-2.0 | Importar STEP do Fusion 360 (mesmo núcleo OCP do build123d) | Duas APIs de CAD no projeto seria redundante; build123d como principal |
+| trimesh | 5.2.5, MIT | Massa e inércia por malha, leitura de STL e OBJ | API de inércia a reconfirmar na Fase 1 com teste contra sólido analítico |
+| CoACD, Open3D | 1.0.14 (MIT), 0.20.0 (MIT) | Decomposição convexa para colisão; nuvem de pontos para malha | Só entram na Fase 7 |
+| urdf2mjcf, yourdfpy, rod | 0.2.39, 0.0.60, 0.5.0 | Conversores e leitores de URDF e SDF | O `sdformat` do PyPI é de 2019 e GPL, não é o oficial. Não achei formato unificado estabelecido; o formato próprio com exportadores se justifica |
+
+### Design generativo, otimização, aprendizado
+
+| Ferramenta | Reaproveitar | Limite |
+|---|---|---|
+| RoboGrammar (MIT, arquivado) | A ideia central: gramática que só gera projetos válidos | Peças abstratas, sem elétrica |
+| Text2Robot (Apache-2.0) | O fluxo texto para corpo para treino para robô físico | Eletrônica fixa, montagem manual |
+| RoboMorph, DiffHand, Evolution Gym | LLM num laço evolutivo com simulação dando nota; co-design diferenciável | Não usam peças reais |
+| Wilhelm et al. 2026 ([arXiv](https://arxiv.org/abs/2609.33423)) | LLM constrói modelo de engenharia explícito e um otimizador formal escolhe os componentes | 0 de 30 projetos gerados direto pelo LLM eram viáveis. Confirma: o copiloto propõe, o simulador decide |
+| RoboBuilder 2026 ([arXiv](https://arxiv.org/abs/2611.23855)) | Agentes projetando com peças padrão | 0 de 15 projetos que passavam na simulação inicial cruzaram o percurso real. Confirma a calibração (módulo 12) como parte do núcleo, não enfeite |
+| Optuna 5.1.0 | Otimizador principal: espaços categóricos e condicionais nativos, GPSampler em lote com restrições e multiobjetivo | CMA-ES não lida bem com restrições |
+| BoTorch, pymoo | Alternativas se o Optuna não bastar | Mais trabalho de integração |
+| RSL-RL 6.1.0 | PPO para treino sobre MuJoCo Warp | Caminho documentado pelo Playground só em Linux e macOS |
+
+Não encontrei ferramenta aberta que cubra o caminho inteiro (texto, peças reais, simulação eletromecânica e de firmware acoplada, veredito, arquivos de construção). Não encontrar não prova que não existe.
+
+### Ingestão, web, colaboração
+
+| Ferramenta | Reaproveitar | Limite |
+|---|---|---|
+| API do Claude com PDF | Extração com citação de página ([citations](https://platform.claude.com/docs/en/build-with-claude/citations)) | A citação não aponta para imagem: valor lido de gráfico não tem citação automática e nasce `estimado` |
+| Docling (MIT), PyMuPDF | Texto e tabelas como segunda leitura independente | Acerto de tabela na faixa de 60% em benchmark de fornecedor: revisão humana obrigatória |
+| LineFormer | Digitalizar curvas | Devolve pixels; calibração de eixo é à parte |
+| React, react-three-fiber, urdf-loaders | Editor 3D | |
+| Viser (Apache-2.0) | Visualizador das Fases 1 a 4, antes do editor existir | |
+| MuJoCo WASM oficial | Pré-visualização offline no navegador, mais tarde | Ainda "WIP" segundo o próprio README |
+| Yjs com pycrdt 0.14.13 (MIT) | Colaboração com backend Python | |
+
+## 5. Módulos e interfaces
+
+```
+src/bancada/
+  core/        unidades (pint na borda, SI dentro), Quantity, Source, Confidence   [Fase 0]
+  parts/       schemas por categoria, carregador da biblioteca                      [Fase 0, cresce na 4]
+  robot/       descrição do robô; compilador para MJCF; import e export URDF, SDF   [schema na 0, resto na 1]
+  scenario/    mundos                                                               [schema na 0, resto na 1 e 7]
+  physics/     interface Backend; MuJoCo CPU; MuJoCo Warp em lote                   [Fase 1, lote na 6]
+  power/       motor, driver, bateria, térmico, brownout                            [Fase 1]
+  sim/         o laço de acoplamento (seção 6)                                      [Fase 1]
+  verdict/     testes, Monte Carlo, gargalo, sugestão; relatório HTML               [schema na 0, resto na 2]
+  firmware/    ponte SIL e HIL; o código C++ fica em firmware/ na raiz              [Fase 3]
+  ingest/      datasheet PDF para arquivo de peça não revisado                      [Fase 4]
+  server/      FastAPI, WebSocket                                                   [Fase 5]
+  copilot/     Claude por API direta; gerador de candidatos                         [Fase 6]
+  optimize/    busca mista (peças e dimensões)                                      [Fase 6]
+  learn/       RL, dados sintéticos                                                 [Fase 7]
+  circuit/     KiCad, ngspice                                                       [Fase 8]
+  structure/   malha, elementos finitos                                             [Fase 8]
+  export/      STL, 3MF, lista de compras, manual                                   [Fase 9]
+  twin/        telemetria, calibração                                               [Fase 9]
+  cli.py                                                                            [Fase 0]
+parts/         a biblioteca (dados, um YAML por peça)
+examples/      robô de rodas, braço, quadrúpede, crawler de tubulação
+firmware/      núcleo de controle em C++ e HALs
+web/           frontend
+tests/
+```
+
+Dependências entre módulos só apontam para baixo nesta ordem: `core`, `parts`, `robot` e `scenario`, `physics` e `power`, `sim`, `verdict`, e daí para cima. `copilot`, `optimize` e `server` só falam com a API pública de `sim` e `verdict`. Nenhum módulo de simulação lê arquivo nem variável de ambiente; recebem objetos já validados.
+
+Interfaces centrais (assinaturas, a implementar nas fases indicadas):
+
+```python
+# robot
+compile_mjcf(robot: Robot, library: Library, scenario: Scenario) -> CompiledModel
+bill_of_materials(robot: Robot, library: Library) -> BOM          # custo, peso, itens sem preço
+
+# physics
+class Backend(Protocol):
+    def reset(self, model: CompiledModel, n_worlds: int) -> State: ...
+    def step(self, state: State, joint_torque: Array) -> State: ...   # Array: (n_worlds, n_atuadores)
+    def read(self, state: State) -> Observation: ...                  # velocidades, contatos, sensores
+
+# power
+solve_bus(params: PowerParams, duty: Array, omega: Array, state: PowerState) -> BusSolution
+step_thermal(params, losses: Array, state: PowerState, dt: float) -> PowerState
+
+# sim
+run(robot, scenario, controller, duration, backend, overrides=None) -> Trace
+
+# verdict
+evaluate(test: TestSpec, robot, scenario, library, samples: int) -> Verdict
+```
+
+Formato do arquivo de peça (já implementado e testado): ver `src/bancada/parts/schema.py` e os exemplos fictícios em `tests/fixtures/parts/`.
+
+## 6. O laço de acoplamento eletromecânico
+
+Quem é dono do quê: o MuJoCo é dono de posição, velocidade e contato. `power` é dono de corrente, tensão do barramento, carga da bateria e temperaturas. O MuJoCo só recebe torque nas juntas; nunca vê volts.
+
+A cada passo de física `dt` (ponto de partida 1 ms, parâmetro do cenário):
+
+1. Ler as velocidades das juntas acionadas.
+2. Se for tique do firmware (frequência de loop configurada, múltiplo inteiro de `dt`): entregar leituras de sensor com ruído, atraso e quantização; receber PWM.
+3. Resolver o barramento num sistema só, sem atraso de um passo: tensão em aberto da bateria pela carga, menos a queda na resistência interna pela soma das correntes; em cada motor, tensão aplicada menos força contraeletromotriz menos queda do driver, dividida pela resistência, com o limite de corrente do driver. Para motores idênticos sem saturação o sistema é linear e tem solução fechada; com limite de corrente, resolve por casos.
+4. Brownout: se o barramento cai abaixo do mínimo do regulador ou do microcontrolador pelo tempo de retenção da peça, o controlador reinicia e os PWMs vão a zero.
+5. Torque do motor = constante de torque vezes corrente, menos perdas da redução. Aplicar e avançar a física.
+6. Integrar carga consumida e o térmico (rede RC de primeira ordem por motor, driver e bateria, perdas por efeito Joule). O térmico pode rodar a cada N passos.
+
+Hipótese declarada: a indutância do motor é desprezada (elétrica quase estática), o que vale quando `dt` é bem maior que L/R. Quando a peça informar a indutância e a condição falhar, o passo 3 passa a integrar a corrente de forma implícita. A condição é checada na carga do robô e aparece no relatório.
+
+As equações de `power` são escritas uma vez para vetores (numpy na CPU). A versão em lote para GPU é uma segunda implementação, e o teste que a aceita é: mesma entrada, mesma saída que a de CPU dentro de tolerância float32.
+
+## 7. Backends de física
+
+- **Referência:** MuJoCo em CPU, float64. Todo veredito mostrado ao usuário vem daqui ou foi reconferido aqui.
+- **Lote:** MuJoCo Warp, para Monte Carlo grande, otimização e RL. O melhor candidato de uma busca em lote é sempre resimulado na referência antes de virar número de relatório.
+- **Gradiente:** MJX-JAX, opcional, só Linux ou Colab.
+- Nuvem: o mesmo código de lote roda em Colab ou outra GPU Linux; a escolha do dispositivo é configuração.
+
+## 8. Eletrônica (Fase 8)
+
+Dois modos, com custos diferentes:
+
+- **Lote (padrão):** netlist exportada pelo `kicad-cli`, simulada no ngspice por subprocesso com as cargas tiradas do `Trace` (pior caso de corrente, partida, travamento). Serve para as checagens automáticas e para dimensionar regulador e filtros.
+- **Passo travado (quando pedido):** ngspice carregado como DLL por `ctypes`; a cada passo de física o laço informa as fontes externas (força contraeletromotriz, PWM) e lê correntes. Mais lento; só para investigar um transitório específico. Não roda em lote na GPU.
+
+O modelo analítico do módulo 4 continua sendo o padrão dos vereditos; o ngspice o confere num teste de regressão (mesmo circuito simples, mesma corrente).
+
+## 9. Firmware (Fase 3)
+
+Recomendação: **núcleo de controle em C++17 restrito (sem heap, sem exceções) atrás de uma HAL fina**, compilado de duas formas a partir do mesmo código-fonte:
+
+- como biblioteca nativa que o Python carrega e avança em passo travado (software in the loop), o padrão usado por ArduPilot e PX4;
+- com PlatformIO para ESP32-S3 (a plataforma oficial 9.0.0 já traz o core Arduino 4.0.0 sobre ESP-IDF 6.1.1).
+
+Alternativas e por que não: MicroPython é mais simples mas não representa o tempo real do firmware final e limita a frequência de loop; Rust `embedded-hal` é sólido mas aumenta a barreira para quem vai editar o controle; Zephyr `native_sim` exige Linux.
+
+Limites honestos: a compilação para PC não exercita drivers reais, interrupções nem temporização. O hardware in the loop cobre isso. A taxa de loop alcançável por USB no Windows não foi medida por ninguém que eu tenha achado; 1 kHz é hipótese e será medida na Fase 3 (o driver CDC padrão do Windows não expõe ajuste de latência, e conversores FTDI têm temporizador padrão de 16 ms).
+
+ROS 2: ponte opcional, fora do núcleo, que publica o `Trace` e assina comandos.
+
+## 10. Interface e colaboração (Fase 5)
+
+- Backend: FastAPI. A simulação roda no backend (é a fonte da verdade) e transmite estado por WebSocket. O navegador só desenha.
+- Frontend: React com TypeScript e react-three-fiber. Gráficos de corrente, tensão e temperatura lidos do mesmo `Trace` e sincronizados pelo tempo de simulação.
+- Colaboração: a descrição do robô já é um documento de entidades com nome estável (corpos, juntas, montagens, fios). Edições são operações sobre essas entidades, o que casa com CRDT. Quando chegar a hora: Yjs no navegador, pycrdt no servidor. Nada disso é construído antes da Fase 5.
+
+## 11. O que ainda não dá para validar
+
+Estes modelos entram, mas saem como `nao_validado` até existir caso analítico ou medição:
+
+| Modelo | Por que não valida ainda | Caminho para validar |
+|---|---|---|
+| Afundamento em areia e lama | Depende de parâmetros de solo que só medição dá | Ensaio físico simples e calibração (módulo 12) |
+| Esteiras | O MuJoCo não tem esteira nativa; qualquer aproximação precisa de comparação com o real | Teste de tração em bancada |
+| Arrasto na água em forma arbitrária | Coeficiente de arrasto depende da forma | Caso analítico só para esfera e cilindro; resto calibrado |
+| Resistência de peça impressa (orientação, preenchimento) | Anisotropia varia por impressora e material | Corpos de prova impressos e ensaiados |
+| Curvas digitalizadas de datasheet | Erro de digitalização | Revisão humana; nascem `estimado` |
+| Política treinada funcionando no robô real | Diferença simulação e realidade | Randomização de domínio mais calibração; medido no robô |
+
+Tolerâncias padrão do Monte Carlo quando a peça não declara a sua (convenção do projeto, configurável, e o relatório avisa quando usou o padrão): `datasheet` 10%, `medido` 5%, `estimado` 30%. São pontos de partida conservadores, não números com fonte; por isso ficam visíveis e a serem substituídos por tolerância declarada.
+
+## 12. Decisões tomadas (aprovadas em 2026-12-18)
+
+| | Decisão | Escolha |
+|---|---|---|
+| D1 | Backend em lote na GPU | MuJoCo Warp no Windows nativo. MJX-JAX fica como backend opcional em Linux ou nuvem, para quando precisar de gradiente |
+| D2 | Ponte para o ngspice | Camada própria: subprocesso para lote, `ctypes` na DLL para passo travado. Sem PySpice |
+| D3 | Licença | Apache-2.0. Não importar código GPL; uso por subprocesso é permitido |
+| D4 | Piso de Python | 3.12. O CI testa 3.12 e 3.13 |
+| D5 | Nome | Pacote `bancada`; repositório `Lynnbrosa/bancada-virtual-de-rob-tica` |
+| D6 | Peças da Fase 1 | Motor Pololu 37D 12 V 50:1, bateria LiPo 3S 2200 mAh, driver VNH5019 (recomendado abaixo) |
+
+### D6: escolha do driver
+
+O TB6612FNG foi descartado: 1,2 A médios por canal e pico de 3,2 A em pulso único de 10 ms ([datasheet Toshiba](https://toshiba.semicon-storage.com/info/TB6612FNG_datasheet_en_20141001.pdf?did=10660&prodName=TB6612FNG), p. 3), contra cerca de 5,4 A de corrente de travamento do motor. Além disso, a tensão máxima de operação dele é 13,5 V, quase sem folga para um 3S carregado a 12,6 V.
+
+Motor, para referência ([datasheet Pololu 37D rev. 1.2](https://www.pololu.com/file/0J1736/pololu-37d-metal-gearmotors-rev-1-2.pdf), p. 13): travamento em torno de 5,4 A e 210 kg·mm a 12 V, 200 rpm em vazio. A página do produto arredonda para 5,5 A e 21 kg·cm e dá 200 mA em vazio, contra 0,12 A na curva; essa divergência entra como tolerância do parâmetro. A própria Pololu avisa que os valores de travamento são extrapolações teóricas (p. 1, nota 2) e recomenda carga contínua de até 10 kg·cm.
+
+Comparação dos dois candidatos, lida nos datasheets:
+
+| | VNH5019A-E ([ST, rev. 11, 2017](https://www.st.com/resource/en/datasheet/vnh5019a-e.pdf)) | BTS7960B ([Infineon, rev. 1.1, 2004](https://www.infineon.com/dgdl/Infineon-BTS7960-DS-v01_01-en.pdf?fileId=db3a304412b407950112b43945006d5d)) |
+|---|---|---|
+| Tensão de operação | 5,5 a 24 V (p. 11) | 5,5 a 27,5 V (p. 8) |
+| Resistência do caminho completo, típica a 25 °C | 18 mΩ, ponte H inteira num chip (p. 11) | 32 mΩ, porque são dois chips em série, 16 mΩ cada (p. 10) |
+| Limite de corrente, mínimo | 30 A (p. 12) | 34 A no lado baixo (p. 17) |
+| Subtensão | desliga em 4,5 V típico, 5,5 V máximo (p. 12) | desliga entre 4,0 e 5,4 V (p. 17) |
+| Leitura de corrente | razão especificada a partir de 3 A, deriva de 19% nesse ponto (p. 13) | razão especificada a partir de 5 A, com faixa de 3k a 14k nesse ponto (p. 21) |
+| Modelo térmico no datasheet | rede RC e curvas de impedância térmica (p. 26 a 30) | resistências térmicas e 35 K/W junção-ambiente com 6 cm² de cobre (p. 22) |
+| Situação comercial | DigiKey lista como ativo | DigiKey lista como obsoleto, fora de fabricação |
+| Placa | Pololu informa 12 A contínuos e 30 A de pico, 5,5 a 24 V ([carrier](https://www.pololu.com/product/1451)) | módulo IBT-2 sem especificação medida; um relato de fórum mediu 148 °C no chip após 6 minutos a 6,6 A |
+
+Os dois aguentam com folga o travamento do motor. **Recomendo o VNH5019**, por três razões que pesam para um simulador que não pode mentir:
+
+1. O número do datasheet descreve o chip que está na placa. O BTS7960 está fora de fabricação e a procedência do chip nos módulos IBT-2 não é verificável; os parâmetros nasceriam `estimado` mesmo copiados do datasheet.
+2. Um chip por motor, com metade da resistência de caminho e uma placa com corrente contínua declarada pelo fabricante da placa.
+3. Datasheet mais recente e com modelo térmico pronto para o módulo 4.
+
+O que o BTS7960 tem a favor é o preço do módulo. Não é a mesma especificação, então a regra de escolher o mais barato entre equivalentes não se aplica aqui.
+
+Consequências para a Fase 1, já anotadas:
+
+- Em nenhum dos dois o driver limita a corrente (mínimo de 30 A contra 5,4 A de travamento). Quem limita é a bateria: quatro motores travados pedem cerca de 22 A, perto de 10C num pack de 2200 mAh. O limite de descarga e a resistência interna do pack passam a ser os parâmetros críticos.
+- Com o barramento afundando, o desligamento por subtensão do driver (até 5,5 V) entra no modelo junto com o brownout do microcontrolador.
+- A leitura de corrente do driver não é especificada abaixo de 3 A, e o motor trabalha entre 0,12 e 2,7 A na faixa recomendada. Leitura de corrente simulada nessa faixa sai como `nao_validado`; para telemetria confiável o robô precisa de um sensor de corrente dedicado.
+
+Ainda falta confirmar, antes de criar os arquivos das peças: o modelo exato do pack LiPo (marca e taxa de descarga em C), a variante do motor (com ou sem encoder) e o formato da placa do driver (quatro placas simples ou duas duplas). Não verificado nesta pesquisa: situação do VNH5019 e do BTS7960 nos sites dos fabricantes (as páginas não abriram) e as condições de teste dos 12 A da Pololu.
+
+## 13. Fases e critério de pronto
+
+Cada fase fecha quando o teste automatizado indicado passa no CI (Windows e Linux).
+
+**Fase 0. Arquitetura.** Fechada em 2026-12-18. Este documento, schemas (`Quantity`, peças de três categorias, robô, cenário, veredito), CLI `bancada parts validate`, CI.
+
+**Fase 1. Prova do núcleo.** Robô de 4 rodas, rampa, acoplamento com térmico. O caso analítico precisa dizer qual limite manda, senão "dentro de 5%" não é testável. A inclinação máxima é a menor de três:
+
+- Tração: a soma, nas rodas, do menor valor entre a força que o motor entrega e o atrito disponível (coeficiente vezes a normal daquela roda, que muda com a transferência de peso na rampa) tem que igualar o peso vezes o seno do ângulo. Com tração nas quatro rodas e torque sobrando, reduz a tangente do ângulo igual ao coeficiente de atrito.
+- Torque: o torque de partida com a bateria já afundada (corrente de cada motor igual à tensão em aberto menos a queda do driver, dividida pela soma da resistência do motor, do driver e de n vezes a resistência interna, para n motores iguais em paralelo), respeitando o limite de corrente do driver, vezes n, dividido pelo raio da roda, igual ao peso vezes o seno do ângulo.
+- Tombamento: tangente do ângulo igual à distância horizontal do centro de massa ao contato traseiro dividida pela altura do centro de massa.
+
+Teste: três variantes do mesmo robô, cada uma construída para que um limite diferente mande. Na simulação, busca por bisseção do maior ângulo em que o robô, partindo parado na rampa, sustenta velocidade positiva por um tempo definido. Os três têm que bater com o analítico dentro de 5%. Testes unitários adicionais: derivação das constantes do motor a partir dos pontos do datasheet, queda de tensão da bateria, resposta térmica ao degrau contra a exponencial analítica, massa e inércia de malha contra sólido conhecido. Risco conhecido: o contato do MuJoCo é macio e o cone de atrito pode ser piramidal; os parâmetros de contato serão fixados e documentados para o caso de tração fechar.
+
+**Fase 2. Vereditos.** Todos os testes do módulo 9 com Monte Carlo e relatório HTML. Teste: num robô sintético com resposta analítica conhecida, o Monte Carlo reproduz média e percentis analíticos; o gargalo apontado é o parâmetro que de fato limita; a sugestão de troca, resimulada, entrega o ganho anunciado.
+
+**Fase 3. Firmware.** Teste: o mesmo arquivo-fonte do PID compila para PC e para ESP32-S3; em SIL, a resposta ao degrau de um motor bate com a solução analítica do sistema de primeira ordem com atraso; em HIL (teste marcado, roda só com a placa conectada), mesma resposta dentro de tolerância e taxa de loop medida e registrada.
+
+**Fase 4. Biblioteca em escala.** Teste: sobre um conjunto de datasheets com gabarito conferido à mão, a ingestão acerta valor e página acima de um limiar medido e publicado; toda peça gerada nasce `nao_revisado`; todas as categorias têm schema e ao menos uma peça real aprovada.
+
+**Fase 5. Interface web.** Teste de ponta a ponta com Playwright: montar o robô de rodas no editor, simular, ver os gráficos sincronizados, exportar relatório.
+
+**Fase 6. Copiloto e design generativo.** Teste: com a resposta do Claude gravada (sem rede no CI), um pedido gera de 3 a 10 candidatos que usam só ids da biblioteca e todos validam; num problema com ótimo conhecido (escolha de motor e diâmetro de roda para uma rampa), o otimizador chega ao ótimo; o resultado em lote confere com a referência em CPU.
+
+**Fase 7. Mundos, câmeras, RL.** Teste: empuxo contra Arquimedes; velocidade terminal contra arrasto analítico; máscaras e caixas sintéticas conferidas contra a geometria conhecida; uma política treinada supera o controlador clássico de base numa tarefa definida.
+
+**Fase 8. Eletrônica e estrutura.** Teste: divisor e filtro RC no ngspice contra a fórmula; ponte H no ngspice contra o modelo do módulo 4; viga em balanço em elementos finitos contra a teoria de vigas; netlist do KiCad importada e esquema inicial gerado abre no `kicad-cli`.
+
+**Fase 9. Bancada real e gêmeo digital.** Teste: STL e 3MF exportados são estanques e têm o volume do sólido; a calibração, alimentada com telemetria gerada por uma simulação de parâmetros alterados, recupera esses parâmetros e reduz o erro.
+
+## 14. Regras fixas (como ficam garantidas)
+
+- Sem framework de agente, sem n8n, sem Make: o copiloto chama a API do Claude direto; a chave entra por `ANTHROPIC_API_KEY`.
+- `DRY_RUN=true` por padrão; qualquer função que escreva fora da máquina passa por um único ponto que checa a variável.
+- Configuração por variável de ambiente ou arquivo; `.env.example` só com placeholders.
+- Toda fórmula física com comentário de origem e teste contra caso analítico; o CI falha sem o teste.
+- Edição cirúrgica por fase. Sem em-dash, sem emoji, sem trailer de coautoria nos commits.

@@ -1,0 +1,31 @@
+# PECA FICTICIA, so para os testes do schema.
+id: teste.driver-ficticio
+category: motor_driver
+manufacturer: Teste
+model: DRV-FICTICIO-1
+channels: 2
+supply_voltage_min:
+  value: 5
+  unit: V
+  source: {url: "https://example.com/drv.pdf", page: 1}
+  confidence: datasheet
+supply_voltage_max:
+  value: 24
+  unit: V
+  source: {url: "https://example.com/drv.pdf", page: 1}
+  confidence: datasheet
+continuous_current:
+  value: 2
+  unit: A
+  source: {url: "https://example.com/drv.pdf", page: 1}
+  confidence: datasheet
+peak_current:
+  value: 3
+  unit: A
+  source: {url: "https://example.com/drv.pdf", page: 1}
+  confidence: datasheet
+on_resistance:
+  value: 300
+  unit: mohm
+  source: {url: "https://example.com/drv.pdf", page: 4}
+  confidence: datasheet
