@@ -7,6 +7,7 @@ from pathlib import Path
 
 import yaml
 
+from bancada.firmware.config import ControlConfig
 from bancada.robot.schema import Robot
 from bancada.scenario.schema import Scenario
 from bancada.verdict.schema import Mission
@@ -27,3 +28,7 @@ def load_scenario(path: Path) -> Scenario:
 
 def load_mission(path: Path) -> Mission:
     return Mission.model_validate(_read(Path(path)))
+
+
+def load_control(path: Path) -> ControlConfig:
+    return ControlConfig.model_validate(_read(Path(path)))

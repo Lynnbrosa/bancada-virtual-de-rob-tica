@@ -1,0 +1,26 @@
+# Controle de velocidade das rodas do robo de 4 rodas, para ESP32-S3.
+#
+# TODOS os valores abaixo sao pontos de partida de exemplo, nao medidas: os ganhos
+# nao foram ajustados no robo real e a latencia e uma hipotese a medir no ensaio de
+# hardware in the loop (bancada firmware step --port ...).
+schema_version: 1
+name: velocidade das rodas
+loop_rate: 200 Hz
+gains:
+  # Antecipacao: em vazio a velocidade e quase proporcional ao ciclo de trabalho,
+  # w ~ d * V / Ke. Com Ke ~ 0,56 V*s/rad (motor a 12 V) e bateria a 12,6 V,
+  # kff ~ Ke / V ~ 0,044.
+  kff: 0.044
+  kp: 0.05
+  ki: 0.5
+command_timeout: 500 ms
+telemetry_every: 10
+# LEDC do ESP32-S3 a 20 kHz com relogio de 80 MHz: 80e6 / 20e3 = 4000 niveis, 11 bits.
+pwm_bits: 11
+latency: 1 ms
+bus_adc:
+  bits: 12
+  # Referencia de 3,3 V com divisor 5:1 (escolha de projeto da placa).
+  full_scale: 16.5 V
+link:
+  command_rate: 20 Hz

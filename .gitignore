@@ -12,3 +12,5 @@ out/
 # Saidas geradas
 relatorio*.html
 vereditos*.json
+firmware/esp32/.pio/
+firmware/.build/

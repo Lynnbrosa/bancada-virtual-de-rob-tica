@@ -23,3 +23,16 @@ jobs:
       - run: uv run pytest
       - run: uv run bancada parts validate tests/fixtures/parts
       - run: uv run bancada parts validate parts
+
+  # O mesmo codigo de controle compilado para o ESP32-S3 (baixa a cadeia da Espressif).
+  esp32:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --extra dev
+      - run: uv run --with platformio pytest -m esp32
+        env:
+          BANCADA_ESP32_BUILD: "1"
