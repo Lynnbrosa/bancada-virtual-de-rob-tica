@@ -1,0 +1,42 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.track-ficticio
+category: track
+manufacturer: Teste
+model: TRACK-FICTICIO-1
+pitch:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+width:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+length:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+linear_density:
+  value: 1
+  unit: kg/m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+material: ficticio
+max_tension:
+  value: 1
+  unit: N
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet

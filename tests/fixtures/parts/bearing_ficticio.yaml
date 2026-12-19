@@ -1,0 +1,49 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.bearing-ficticio
+category: bearing
+manufacturer: Teste
+model: BEARING-FICTICIO-1
+type: ball
+bore:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+outer_diameter:
+  value: 2
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+width:
+  value: 1
+  unit: m
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+dynamic_load_rating:
+  value: 1
+  unit: N
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+static_load_rating:
+  value: 1
+  unit: N
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+max_speed:
+  value: 1
+  unit: rad/s
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet

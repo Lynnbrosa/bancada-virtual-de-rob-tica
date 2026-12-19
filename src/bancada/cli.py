@@ -1,4 +1,7 @@
-"""CLI: biblioteca de pecas, inclinacao maxima, vereditos de uma missao e firmware."""
+"""CLI: biblioteca de pecas, inclinacao maxima, vereditos de uma missao e firmware.
+
+Os comandos de revisao de pecas e de ingestao de datasheets ficam em ingest/cli.py.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +12,7 @@ import sys
 from pathlib import Path
 
 from bancada import __version__
+from bancada.ingest.cli import add_parsers as add_ingest_parsers
 from bancada.parts import ReviewStatus, load_library
 
 
@@ -325,6 +329,8 @@ def build_parser() -> argparse.ArgumentParser:
     list_ = parts_sub.add_parser("list", help="lista as pecas validas")
     list_.add_argument("dir", nargs="?")
     list_.set_defaults(func=cmd_parts_list)
+
+    add_ingest_parsers(sub, parts_sub)
 
     scenario = sub.add_parser("scenario", help="cenarios")
     scenario_sub = scenario.add_subparsers(dest="scenario_command", required=True)

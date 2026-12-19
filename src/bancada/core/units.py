@@ -45,6 +45,15 @@ def to_si(value: float, unit: str) -> tuple[float, str]:
     return float(q.magnitude), str(q.units)
 
 
+def convert(value: float, unit: str, to_unit: str) -> float:
+    """Converte para uma unidade dada (to_si converte para SI base). Serve para
+    mostrar um valor na unidade de referencia do campo, por exemplo em volts."""
+    try:
+        return float(_quantity(value, unit).to(_unit(to_unit)).magnitude)
+    except pint.errors.PintError as exc:
+        raise DimensionError(f"nao consegui converter '{unit}' para '{to_unit}' ({exc})") from exc
+
+
 def check_dimension(unit: str, dimension: str) -> None:
     """Levanta DimensionError se `unit` nao tiver a dimensao `dimension`.
 

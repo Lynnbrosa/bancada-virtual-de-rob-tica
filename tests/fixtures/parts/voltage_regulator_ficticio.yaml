@@ -1,0 +1,83 @@
+# PECA FICTICIA, so para os testes do schema. Nao e uma peca real e nao deve
+# ser copiada para parts/. Os numeros nao significam nada.
+id: teste.voltage-regulator-ficticio
+category: voltage_regulator
+manufacturer: Teste
+model: VOLTAGE_REGULATOR-FICTICIO-1
+topology: linear
+input_voltage_min:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+input_voltage_max:
+  value: 2
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+output_voltage:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+output_current_max:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+dropout_voltage:
+  value: 1
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+efficiency:
+  value: 0.9
+  unit: dimensionless
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+efficiency_curve:
+  x_unit: A
+  y_unit: dimensionless
+  points:
+  - - 0
+    - 1
+  - - 1
+    - 0.5
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 2
+    note: curva ficticia
+  confidence: estimado
+quiescent_current:
+  value: 1
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+thermal_resistance_junction_ambient:
+  value: 1
+  unit: K/W
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+max_junction_temperature:
+  value: 1
+  unit: K
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
