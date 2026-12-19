@@ -104,6 +104,9 @@ class DCGearMotor(PartBase):
     stall_torque: Torque
     stall_current: Current
     gear_ratio: Dimensionless
+    # Encoder em quadratura no eixo do motor (antes da reducao): contagens por volta
+    # contando as quatro bordas. No eixo de saida sao encoder * reducao contagens.
+    encoder_counts_per_rev: Dimensionless | None = None
     terminal_resistance: Resistance | None = None
     # Inercia do rotor e da reducao refletida no eixo de saida (J_rotor * reducao^2).
     # Costuma ser dezenas de vezes maior que a inercia da propria roda. Nao muda

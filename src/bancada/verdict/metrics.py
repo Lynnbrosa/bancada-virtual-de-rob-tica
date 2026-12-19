@@ -380,8 +380,8 @@ def evaluate(design: Design) -> tuple[dict[str, Metric], Bom]:
     out["eletrico.brownout_mcu"] = Metric(
         unit="V",
         reason=(
-            "O robô ainda não descreve um microcontrolador. O teste entra com a peça e o "
-            "regulador, na Fase 3."
+            "O robô ainda não descreve o microcontrolador nem o regulador que o alimenta. "
+            "O teste entra quando essas duas peças forem escolhidas."
         ),
     )
 

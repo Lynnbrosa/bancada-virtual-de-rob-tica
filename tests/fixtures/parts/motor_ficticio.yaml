@@ -36,6 +36,12 @@ gear_ratio:
   unit: dimensionless
   source: {url: "https://example.com/motor.pdf", page: 1}
   confidence: datasheet
+encoder_counts_per_rev:
+  value: 48
+  unit: dimensionless
+  source: {url: "https://example.com/motor.pdf", page: 1}
+  confidence: datasheet
+  tol_rel: 0
 mass:
   value: 100
   unit: g

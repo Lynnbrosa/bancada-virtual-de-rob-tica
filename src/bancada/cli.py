@@ -1,4 +1,4 @@
-"""CLI: biblioteca de pecas, inclinacao maxima e vereditos de uma missao."""
+"""CLI: biblioteca de pecas, inclinacao maxima, vereditos de uma missao e firmware."""
 
 from __future__ import annotations
 
@@ -179,6 +179,137 @@ def cmd_scenario_set_friction(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_firmware_build(args: argparse.Namespace) -> int:
+    from bancada.firmware.build import BuildError, build_sil
+
+    try:
+        path = build_sil(force=args.force)
+    except BuildError as exc:
+        print(f"erro: {exc}", file=sys.stderr)
+        return 2
+    print(f"firmware compilado para o PC: {path}")
+    return 0
+
+
+def cmd_firmware_step(args: argparse.Namespace) -> int:
+    import json
+
+    from bancada.firmware.build import BuildError
+    from bancada.firmware.experiment import duty_step
+    from bancada.firmware.hil import HilError, SerialTransport, dry_run
+    from bancada.firmware.loop import counts_per_rad
+    from bancada.firmware.sil import VirtualBoard
+    from bancada.io import load_control, load_robot
+
+    report = load_library(_parts_dir(args.parts))
+    robot = load_robot(Path(args.robot))
+    config = load_control(Path(args.control))
+    base_dir = Path(args.robot).parent
+    try:
+        sil = duty_step(robot, report.parts, config, args.duty, start=args.start, base_dir=base_dir)
+    except (BuildError, ValueError) as exc:
+        print(f"erro: {exc}", file=sys.stderr)
+        return 2
+
+    model = sil.model
+    print(f"degrau de {args.duty:g} no ciclo de trabalho, rodas livres, pedido em {args.start:g} s")
+    print(
+        f"  analitico: constante de tempo {model.time_constant * 1e3:.2f} ms, "
+        f"velocidade final {model.final_speed:.3f} rad/s, atraso {sil.delay * 1e3:.1f} ms"
+    )
+    print(
+        f"  software in the loop: {len(sil.log.time)} passos de controle, "
+        f"maior diferenca {sil.max_error:.2%} da velocidade final"
+    )
+    for note in sil.trace.notes:
+        print(f"  nota: {note}")
+    if not sil.linear:
+        print(
+            "  nota: o driver limitou corrente ou desligou por subtensao; o motor deixa de "
+            "ser de primeira ordem e a comparacao nao vale. Use um degrau menor"
+        )
+    record = {
+        "duty": args.duty,
+        "start_s": args.start,
+        "time_constant_s": model.time_constant,
+        "final_speed_rad_s": model.final_speed,
+        "delay_s": sil.delay,
+        "sil_max_error": sil.max_error,
+    }
+
+    if args.port:
+        virtual = dry_run()
+        if virtual:
+            from bancada.firmware.experiment import BENCH_TIMESTEP, bench_scenario
+            from bancada.robot.compile import compile_robot
+
+            compiled = compile_robot(
+                robot, report.parts, bench_scenario(), base_dir=base_dir, timestep=BENCH_TIMESTEP
+            )
+            payload = config.payload(len(compiled.motors), counts_per_rad(compiled))
+
+            def transport():
+                return VirtualBoard(payload)
+
+            print(
+                "  BANCADA_DRY_RUN ligado (padrao): nada foi enviado para "
+                f"{args.port}; o ensaio usou a placa virtual. Para a placa de verdade, "
+                "rode com BANCADA_DRY_RUN=false"
+            )
+        else:
+
+            def transport():
+                return SerialTransport(args.port, args.baud)
+
+        try:
+            hil = duty_step(
+                robot,
+                report.parts,
+                config,
+                args.duty,
+                start=args.start,
+                transport=transport,
+                base_dir=base_dir,
+            )
+        except HilError as exc:
+            print(f"erro: {exc}", file=sys.stderr)
+            return 2
+        stats = hil.hil
+        where = "placa virtual" if virtual else f"placa em {args.port}"
+        print(
+            f"  hardware in the loop ({where}): maior diferenca {hil.max_error:.2%} "
+            "da velocidade final"
+        )
+        record["hil"] = {
+            "virtual_board": virtual,
+            "max_error": hil.max_error,
+            "steps": stats.steps,
+            "round_trip_median_s": stats.round_trip_median,
+            "round_trip_p95_s": stats.round_trip_p95,
+            "round_trip_max_s": stats.round_trip_max,
+            "exec_median_us": stats.exec_median_us,
+            "measured_rate_hz": stats.measured_rate,
+            "configured_rate_hz": config.loop_rate,
+            "real_time": stats.real_time,
+        }
+        if not virtual:
+            verdict = "cabe" if stats.real_time else "NAO cabe"
+            print(
+                f"  taxa medida: {stats.measured_rate:.0f} passos/s (ida e volta mediana "
+                f"{stats.round_trip_median * 1e3:.2f} ms, 95% em "
+                f"{stats.round_trip_p95 * 1e3:.2f} ms); passo de controle na placa "
+                f"{stats.exec_median_us:.0f} us. O laco de {config.loop_rate:g} Hz {verdict} "
+                "em tempo real por esta ligacao"
+            )
+    if args.record:
+        Path(args.record).write_text(json.dumps(record, indent=2), encoding="utf-8")
+        print(f"  medicao gravada em {args.record}")
+    failed = sil.max_error > args.tolerance or (
+        "hil" in record and record["hil"]["max_error"] > args.tolerance
+    )
+    return 3 if failed else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bancada")
     parser.add_argument("--version", action="version", version=__version__)
@@ -228,6 +359,30 @@ def build_parser() -> argparse.ArgumentParser:
         "--strict", action="store_true", help="sai com codigo 3 se algum teste nao passa"
     )
     verdict.set_defaults(func=cmd_verdict)
+
+    firmware = sub.add_parser("firmware", help="firmware: compilar e ensaiar")
+    firmware_sub = firmware.add_subparsers(dest="firmware_command", required=True)
+    build = firmware_sub.add_parser("build", help="compila o firmware para o PC")
+    build.add_argument("--force", action="store_true", help="recompila mesmo sem mudanca")
+    build.set_defaults(func=cmd_firmware_build)
+    step = firmware_sub.add_parser(
+        "step", help="degrau em bancada: firmware contra a primeira ordem com atraso"
+    )
+    step.add_argument("robot", help="arquivo do robo (YAML ou JSON)")
+    step.add_argument("control", help="arquivo de controle")
+    step.add_argument("--parts", help="pasta da biblioteca (default: ./parts)")
+    step.add_argument("--duty", type=float, default=0.5, help="ciclo de trabalho do degrau")
+    step.add_argument("--start", type=float, default=0.0, help="instante do pedido, em s")
+    step.add_argument("--port", help="porta serial da placa, para hardware in the loop")
+    step.add_argument("--baud", type=int, default=921600)
+    step.add_argument("--record", help="grava a medicao neste arquivo JSON")
+    step.add_argument(
+        "--tolerance",
+        type=float,
+        default=0.02,
+        help="diferenca maxima aceita, como fracao da velocidade final",
+    )
+    step.set_defaults(func=cmd_firmware_step)
     return parser
 
 

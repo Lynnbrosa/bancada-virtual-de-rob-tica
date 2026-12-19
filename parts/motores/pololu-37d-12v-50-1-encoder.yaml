@@ -61,6 +61,16 @@ gear_ratio:
     note: "relacao exata (25x30x25x40)/(10x10x15x10) = 50"
   confidence: datasheet
   tol_rel: 0
+encoder_counts_per_rev:
+  # Encoder de efeito Hall no eixo do motor: 64 contagens por volta contando as
+  # quatro bordas dos dois canais. No eixo de saida: 64 * 50 = 3200 por volta.
+  value: 64
+  unit: dimensionless
+  source:
+    url: "https://www.pololu.com/product/4753"
+    note: "64 CPR no eixo do motor, 3200 contagens por volta do eixo de saida"
+  confidence: datasheet
+  tol_rel: 0
 mass:
   # 205 g na pagina do produto; o datasheet (p. 2) da 190 a 210 g para as versoes com encoder.
   value: 205
