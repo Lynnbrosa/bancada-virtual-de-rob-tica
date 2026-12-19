@@ -64,12 +64,17 @@ def cmd_generate(args: argparse.Namespace) -> int:
     except generate.GenerateError as exc:
         print(f"erro: {exc}", file=sys.stderr)
         return 1
+    from bancada.circuit import kicad_sch
+
     net_path, text_path = generate.write_files(schematic, Path(args.out))
+    sch_path = kicad_sch.write_schematic(schematic, Path(args.out), report.parts)
     print(f"netlist do KiCad: {net_path}")
+    print(f"esquema do KiCad: {sch_path}")
     print(f"esquema em texto: {text_path}")
     print(
-        "aviso: só os terminais que algum fio usa, sem footprints; o arquivo .kicad_sch "
-        "não é gerado e a netlist não foi conferida contra o KiCad"
+        "aviso: símbolos genéricos ligados por rótulos de rede, sem footprints; pinos "
+        "que nenhum fio usa ficam marcados como não conectados. Este comando não abre "
+        "os arquivos no KiCad: a netlist não foi conferida contra o KiCad"
     )
     return 0
 

@@ -12,7 +12,8 @@ Limites, ditos tambem no arquivo de texto gerado:
   ("motor.M1", "driver.M1A"), sai pino a pino. Pino da peca que nenhum fio usa
   nao aparece.
 - Os componentes saem sem footprint: a biblioteca nao tem esse dado.
-- Nao gera .kicad_sch (o desenho do esquema, com posicoes e simbolos).
+- O desenho do esquema (.kicad_sch, com simbolos genericos e rotulos de rede)
+  sai de `kicad_sch.py`, a partir do mesmo `GeneratedSchematic`.
 """
 
 from __future__ import annotations
@@ -230,7 +231,8 @@ def to_text(schematic: GeneratedSchematic) -> str:
         "",
         "Gerado pela bancada a partir das montagens e dos fios do robô.",
         "As ligações são as do documento do robô: só aparecem os terminais que algum",
-        "fio usa. Sem footprints e sem desenho de esquema (.kicad_sch).",
+        "fio usa. Sem footprints. O desenho do esquema (.kicad_sch), quando gerado",
+        "pelo comando generate, usa símbolos genéricos e rótulos de rede.",
         "",
         "Componentes",
     ]
