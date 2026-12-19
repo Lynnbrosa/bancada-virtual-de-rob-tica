@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from bancada.core.units import parse_dimensioned
 
@@ -101,10 +101,17 @@ class Mount(BaseModel):
 
 
 class Wire(BaseModel):
-    """Ligacao eletrica entre dois terminais, no formato "montagem.terminal"."""
+    """Ligacao eletrica entre duas pontas, cada uma no formato "montagem.nome".
+
+    `nome` e um pino da peca ("motor_de.M1") ou um terminal inteiro
+    ("motor_de.power"). Ligar terminal com terminal quer dizer ligar os pinos dos
+    dois em ordem direta; so a ligacao pino a pino consegue expressar uma inversao.
+    O `id` e estavel: e por ele que a interface e a colaboracao enderecam o fio.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
+    id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
     a: str = Field(pattern=r"^[^.]+\.[^.]+$")
     b: str = Field(pattern=r"^[^.]+\.[^.]+$")
 
@@ -112,7 +119,10 @@ class Wire(BaseModel):
 class Robot(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = 1
+    # Versao 2 (Fase 6B): fio com id e ponta em pino. Documento da versao 1 e lido
+    # e migrado em `_migrate` (so ganha os ids); `robot/wiring.py` troca fios de
+    # terminal por fios de pino quando a biblioteca tem os pinos.
+    schema_version: Literal[2] = 2
     name: str
     bodies: list[Body]
     joints: list[Joint] = []
@@ -120,3 +130,36 @@ class Robot(BaseModel):
     wires: list[Wire] = []
     # Referencia ao controlador (Fase 3). Vazio na Fase 1: comando em malha aberta.
     controller: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate(cls, data):
+        """Versao 1 para 2, e ids para fios que chegam sem (a interface cria fio sem
+        id). Os ids novos sao w1, w2... pulando os que ja existem."""
+        if not isinstance(data, dict):
+            return data
+        version = data.get("schema_version", 1)
+        if version not in (1, 2):
+            return data
+        wires = data.get("wires") or []
+        if not all(isinstance(w, dict) for w in wires):
+            return data
+        used = {w["id"] for w in wires if "id" in w}
+        fixed, n = [], 0
+        for wire in wires:
+            if "id" not in wire:
+                n += 1
+                while f"w{n}" in used:
+                    n += 1
+                wire = {"id": f"w{n}", **wire}
+                used.add(wire["id"])
+            fixed.append(wire)
+        return {**data, "schema_version": 2, "wires": fixed}
+
+    @model_validator(mode="after")
+    def _wire_ids_are_unique(self) -> Robot:
+        ids = [w.id for w in self.wires]
+        dup = sorted({i for i in ids if ids.count(i) > 1})
+        if dup:
+            raise ValueError(f"fios com id repetido: {', '.join(dup)}")
+        return self

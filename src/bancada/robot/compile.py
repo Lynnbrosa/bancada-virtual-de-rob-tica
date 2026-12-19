@@ -23,6 +23,7 @@ import numpy as np
 from bancada.parts.schema import Battery, DCGearMotor, MotorDriver, PartBase
 from bancada.power.motor import derive_motor_constants
 from bancada.robot.schema import Body, Box, Cylinder, Mesh, Pose, Robot, Sphere
+from bancada.robot.wiring import WiringError, check_wiring, terminal_links
 from bancada.scenario.schema import Ramp, Scenario
 
 # Folga inicial entre o robo e o chao, para nao nascer penetrando. O robo cai
@@ -106,19 +107,15 @@ class Compiled:
     friction: float = 0.0
 
 
-def _split(endpoint: str) -> tuple[str, str]:
-    mount, terminal = endpoint.split(".", 1)
-    return mount, terminal
-
-
-def _other_end(robot: Robot, mount: str, terminal: str) -> tuple[str, str]:
-    found = []
-    for wire in robot.wires:
-        a, b = _split(wire.a), _split(wire.b)
-        if a == (mount, terminal):
-            found.append(b)
-        elif b == (mount, terminal):
-            found.append(a)
+def _other_end(
+    robot: Robot, library: dict[str, PartBase], mount: str, terminal: str
+) -> tuple[str, str]:
+    """O terminal ligado a `mount.terminal`. Aceita fio de terminal e fio de pino
+    (robot/wiring.py reduz cada ponta ao terminal do seu pino)."""
+    try:
+        found = sorted(terminal_links(robot, library, mount, terminal))
+    except WiringError as exc:
+        raise CompileError(str(exc)) from exc
     if len(found) != 1:
         raise CompileError(
             f"terminal '{mount}.{terminal}' precisa de exatamente uma ligacao; achei {len(found)}"
@@ -345,12 +342,19 @@ def compile_robot(
     )
     model = mujoco.MjModel.from_xml_string(xml)
 
+    # Erro de ligacao (polaridade, saida em saida, tensao, pino obrigatorio solto)
+    # impede a compilacao: simular um robo ligado errado daria um veredito falso.
+    # So vale para pecas com bloco `pins`; as outras nao sao checadas.
+    wiring_errors = check_wiring(robot, library).errors
+    if wiring_errors:
+        raise CompileError("; ".join(f.message for f in wiring_errors))
+
     # --- topologia eletrica: motor -> canal do driver -> bateria ---
     slots: list[MotorSlot] = []
     used_channels: set[tuple[str, int]] = set()
     battery_mounts: set[str] = set()
     for mount in motor_mounts:
-        drv_name, terminal = _other_end(robot, mount.name, "power")
+        drv_name, terminal = _other_end(robot, library, mount.name, "power")
         if drv_name not in mounts or not isinstance(library[mounts[drv_name].part], MotorDriver):
             raise CompileError(f"motor '{mount.name}' tem que estar ligado a um driver")
         driver = library[mounts[drv_name].part]
@@ -364,7 +368,7 @@ def compile_robot(
         if (drv_name, channel) in used_channels:
             raise CompileError(f"canal '{drv_name}.{terminal}' ligado a dois motores")
         used_channels.add((drv_name, channel))
-        bat_name, bat_terminal = _other_end(robot, drv_name, "vin")
+        bat_name, bat_terminal = _other_end(robot, library, drv_name, "vin")
         if (
             bat_name not in mounts
             or not isinstance(library[mounts[bat_name].part], Battery)

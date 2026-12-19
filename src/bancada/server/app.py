@@ -10,6 +10,9 @@ Rotas (todas sob /api):
     POST /export            documento -> texto YAML
     POST /template/wheeled  cotas -> descricao do robo
     POST /check             robo + cenario -> erros, cena 3D, lista de materiais
+    POST /wiring            robo -> achados das ligacoes eletricas (sem compilar)
+    POST /wiring/expand     robo -> fios de terminal trocados por fios de pino
+    POST /fit               dois pontos de fixacao -> pose do encaixe ou o motivo
     POST /verdict           robo + cenario + missao -> vereditos com Monte Carlo
     POST /report            idem -> relatorio HTML
     WS   /simulate          robo + cenario -> quadros da simulacao, ao vivo
@@ -22,6 +25,7 @@ import json
 import math
 import re
 import threading
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -31,17 +35,25 @@ import yaml
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from bancada import __version__
 from bancada.core.quantity import Quantity
 from bancada.design import DesignError, WheeledSpec, wheeled_robot
 from bancada.parts import load_library
+from bancada.parts.geometry import MountPoint
 from bancada.parts.schema import PartBase
 from bancada.parts.spec import field_specs
+from bancada.robot import fit as fit_mod
 from bancada.robot.bom import bill_of_materials
-from bancada.robot.compile import CompileError, compile_robot
-from bancada.robot.schema import Mesh, Robot
+from bancada.robot.compile import CompileError, compile_robot, rotation_from_rpy
+from bancada.robot.schema import Mesh, Pose, Robot
+from bancada.robot.wiring import (
+    WiringError,
+    check_motor_supply,
+    check_wiring,
+    expand_terminal_wires,
+)
 from bancada.scenario.schema import Scenario
 from bancada.server import scene as scene_mod
 from bancada.sim.run import StepState, run
@@ -74,6 +86,31 @@ class VerdictRequest(CheckRequest):
 class TextRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(max_length=2_000_000)
+
+
+class FitEnd(BaseModel):
+    """Uma ponta do encaixe: ponto de uma peca da biblioteca (`part` e `name`) ou um
+    ponto passado inteiro (`point`), para peca construida na oficina."""
+
+    model_config = ConfigDict(extra="forbid")
+    part: str | None = None
+    name: str | None = None
+    point: MountPoint | None = None
+
+    @model_validator(mode="after")
+    def _one_form(self) -> FitEnd:
+        if (self.point is None) == (self.part is None or self.name is None):
+            raise ValueError("informe `part` e `name`, ou `point`")
+        return self
+
+
+class FitRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    moving: FitEnd
+    fixed: FitEnd
+    fixed_pose: Pose = Pose()
+    position: int = 0
+    angle: float = 0.0
 
 
 class DocumentRequest(BaseModel):
@@ -143,6 +180,74 @@ def _part_summary(part: PartBase) -> dict:
         "mass": part.mass.si if part.mass else None,
         "price": {"value": offer.price, "currency": offer.currency} if offer else None,
         "specs": specs,
+        "geometry": _part_geometry(part),
+    }
+
+
+def _placement(at) -> dict:
+    """Referencial em SI: origem em metros e as colunas X, Y, Z da rotacao."""
+    x, y, z = at.rotation()
+    return {"pos": list(at.xyz_si), "x": list(x), "y": list(y), "z": list(z)}
+
+
+def _si(quantity) -> float | None:
+    return quantity.si if quantity is not None else None
+
+
+def _part_geometry(part: PartBase) -> dict | None:
+    """Corpo de reserva, pontos de fixacao e pinos da peca (Fase 6B), em SI. None
+    quando a peca nao tem nenhum dos tres: a interface desenha so um marcador."""
+    if not (part.envelope or part.mounts or part.pins):
+        return None
+    envelope = []
+    for shape in part.envelope:
+        item = {"shape": shape.shape, "name": shape.name, "at": _placement(shape.at)}
+        if shape.shape == "box":
+            item["size"] = [shape.size_x.si, shape.size_y.si, shape.size_z.si]
+        else:
+            item.update(diameter=shape.diameter.si, length=shape.length.si, flat=_si(shape.flat))
+        envelope.append(item)
+    mounts = [
+        {
+            "name": m.name,
+            "type": m.type.value,
+            "at": _placement(m.at),
+            "diameter": _si(m.diameter),
+            "flat": _si(m.flat),
+            "length": _si(m.length),
+            "count": m.count,
+            "circle_diameter": _si(m.circle_diameter),
+            "hole": m.hole,
+            "thread": m.thread,
+            "hole_diameter": _si(m.hole_diameter),
+        }
+        for m in part.mounts
+    ]
+    pins = [
+        {
+            "name": p.name,
+            "terminal": p.terminal,
+            "role": p.role.value,
+            "direction": p.direction.value,
+            "voltage_min": _si(p.voltage_min),
+            "voltage_max": _si(p.voltage_max),
+            "required": p.required,
+        }
+        for p in part.pins
+    ]
+    model = part.model_3d
+    return {
+        "frame": part.frame,
+        "envelope": envelope,
+        "mounts": mounts,
+        "pins": pins,
+        "model": None
+        if model is None
+        else {
+            "source_url": model.source_url,
+            "license": model.license,
+            "redistributable": model.redistributable,
+        },
     }
 
 
@@ -249,6 +354,70 @@ def create_app(
             return {"robot": wheeled_robot(parsed, library())}
         except DesignError as exc:
             raise _fail([{"where": "spec", "message": str(exc)}]) from exc
+
+    @app.post("/api/wiring")
+    def wiring(req: DocumentRequest) -> dict:
+        """Checagem das ligacoes, sem compilar: a vista eletrica chama a cada fio."""
+        lib = library()
+        robot = _parse(Robot, req.document, "robot")
+        try:
+            report = check_wiring(robot, lib)
+            warnings = check_motor_supply(robot, lib)
+        except WiringError as exc:
+            raise _fail([{"where": "robot", "message": str(exc)}]) from exc
+        return {
+            "findings": [asdict(f) for f in (*report.findings, *warnings)],
+            "unchecked": list(report.unchecked),
+            # O documento como a bancada o le: versao 2, todo fio com id.
+            "wires": [w.model_dump() for w in robot.wires],
+        }
+
+    @app.post("/api/wiring/expand")
+    def wiring_expand(req: DocumentRequest) -> dict:
+        """Troca fios de terminal por fios de pino (documento antigo ou gabarito)."""
+        lib = library()
+        robot = _parse(Robot, req.document, "robot")
+        try:
+            expanded = expand_terminal_wires(robot, lib)
+        except WiringError as exc:
+            raise _fail([{"where": "robot", "message": str(exc)}]) from exc
+        return {"wires": [w.model_dump() for w in expanded.wires]}
+
+    @app.post("/api/fit")
+    def fit(req: FitRequest) -> dict:
+        """Encaixe de dois pontos de fixacao. Devolve a pose da peca que se move no
+        referencial em que `fixed_pose` esta escrito, ou o motivo de nao encaixar."""
+        lib = library()
+
+        def point_of(ref: FitEnd) -> MountPoint:
+            if ref.point is not None:
+                return ref.point
+            if ref.part not in lib:
+                raise _fail([{"where": "fit", "message": f"peça '{ref.part}' não existe"}])
+            for m in lib[ref.part].mounts:
+                if m.name == ref.name:
+                    return m
+            raise _fail(
+                [{"where": "fit", "message": f"a peça '{ref.part}' não tem o ponto '{ref.name}'"}]
+            )
+
+        moving, fixed = point_of(req.moving), point_of(req.fixed)
+        check = fit_mod.compatible(moving, fixed)
+        if not check.ok:
+            return {"ok": False, "reason": check.reason, "positions": 0, "pose": None}
+        fixed_part = fit_mod.Frame(
+            rotation_from_rpy(req.fixed_pose.rpy), np.array(req.fixed_pose.xyz)
+        )
+        solved = fit_mod.solve(moving, fixed, fixed_part, position=req.position, angle=req.angle)
+        return {
+            "ok": True,
+            "reason": "",
+            "positions": check.positions,
+            "pose": {
+                "xyz": [float(v) for v in solved.pos],
+                "rpy": list(fit_mod.rpy_from_rotation(solved.rot)),
+            },
+        }
 
     @app.post("/api/check")
     def check(req: CheckRequest) -> dict:

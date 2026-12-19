@@ -340,3 +340,73 @@ def test_page_from_another_origin_cannot_start_a_simulation(client):
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/api/simulate", headers={"origin": "https://outro.site"}):
             pass
+
+
+# ---------------------------------------------------------------- Fase 6B
+
+
+def test_parts_carry_envelope_mounts_and_pins(client):
+    parts = {p["id"]: p for p in client.get("/api/parts").json()}
+    motor = parts["pololu.37d-12v-50-1-encoder"]["geometry"]
+    assert [s["shape"] for s in motor["envelope"]] == ["cylinder", "cylinder", "cylinder"]
+    assert {m["name"]: m["type"] for m in motor["mounts"]} == {
+        "eixo": "eixo_d",
+        "flange": "circulo_de_furos",
+    }
+    assert motor["envelope"][0]["diameter"] == pytest.approx(0.037)
+    assert {p["name"] for p in motor["pins"]} >= {"M1", "M2", "ENC_A", "ENC_B"}
+    # Modelo do fabricante sem licenca declarada: so o link, nunca o arquivo.
+    assert motor["model"]["redistributable"] is False
+
+
+def test_wiring_endpoint_reports_each_finding(client, project):
+    reply = client.post("/api/wiring", json={"document": project["robot"]})
+    assert reply.status_code == 200
+    body = reply.json()
+    assert [f["severity"] for f in body["findings"]] == ["aviso"] * 4  # 12,6 V em motor de 12 V
+    assert len(body["wires"]) == 12
+
+    robot = yaml.safe_load(yaml.safe_dump(project["robot"]))
+    robot["wires"][0]["b"] = "bateria.NEG"
+    rules = [
+        f["rule"] for f in client.post("/api/wiring", json={"document": robot}).json()["findings"]
+    ]
+    assert "polaridade" in rules
+
+
+def test_wiring_expand_turns_terminal_wires_into_pin_wires(client):
+    v1 = yaml.safe_load(
+        (Path(__file__).parent / "fixtures" / "robot" / "robo_4_rodas_v1.yaml").read_text("utf-8")
+    )
+    wires = client.post("/api/wiring/expand", json={"document": v1}).json()["wires"]
+    assert len(wires) == 12 and wires[0] == {
+        "id": "w1",
+        "a": "driver_dianteiro.VIN",
+        "b": "bateria.POS",
+    }
+
+
+def test_fit_endpoint_solves_or_says_why(client):
+    src = {"source": {"note": "cota de projeto"}, "confidence": "estimado"}
+    bracket = {
+        "name": "flange",
+        "type": "circulo_de_furos",
+        "at": {"xyz": [0, 0, 30], "axis": [1, 0, 0], **src},
+        "count": 6,
+        "circle_diameter": {"value": 31, "unit": "mm", **src},
+        "hole": "passante",
+        "thread": "M3",
+    }
+    request = {
+        "moving": {"part": "pololu.37d-12v-50-1-encoder", "name": "flange"},
+        "fixed": {"point": bracket},
+        "fixed_pose": {"xyz": ["10 mm", "0 mm", "0 mm"]},
+    }
+    solved = client.post("/api/fit", json=request).json()
+    assert solved["ok"] and solved["positions"] == 6
+    # A face da caixa de reducao encosta no ponto: origem do motor em (10, 0, 30) mm.
+    assert solved["pose"]["xyz"] == pytest.approx([0.010, 0.0, 0.030], abs=1e-9)
+
+    request["fixed"]["point"] = {**bracket, "count": 4}
+    refused = client.post("/api/fit", json=request).json()
+    assert not refused["ok"] and "6 furos" in refused["reason"]
