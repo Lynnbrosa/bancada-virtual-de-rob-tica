@@ -251,7 +251,7 @@ def test_loose_objects_become_free_bodies_with_their_mass_and_pose():
         body = model.body(OBJECT_BODY_PREFIX + name)
         assert body.id > 1
         assert body.mass[0] == pytest.approx(mass)
-        assert model.jnt_type[body.jntadr[0]] == mujoco.mjtJoint.mjJNT_FREE
+        assert int(model.jnt_type[body.jntadr[0]]) == int(mujoco.mjtJoint.mjJNT_FREE)
     assert model.body("objeto_lata").pos == pytest.approx([0.4, 0.2, 0.06])
     assert model.geom("objeto_caixa").size == pytest.approx([0.05, 0.04, 0.03])
     # Atrito proprio da lata; os outros herdam o do mundo.

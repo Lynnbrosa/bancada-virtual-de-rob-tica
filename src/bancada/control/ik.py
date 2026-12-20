@@ -65,7 +65,11 @@ def solve_ik(
         if min(joint_ids) < 0:
             raise ValueError("junta inexistente em `joints`")
     for j in joint_ids:
-        if model.jnt_type[j] not in (mujoco.mjtJoint.mjJNT_HINGE, mujoco.mjtJoint.mjJNT_SLIDE):
+        # int(): no Linux o enum do pybind nao compara igual ao inteiro do numpy.
+        if int(model.jnt_type[j]) not in (
+            int(mujoco.mjtJoint.mjJNT_HINGE),
+            int(mujoco.mjtJoint.mjJNT_SLIDE),
+        ):
             raise ValueError("a cinemática inversa só aceita juntas hinge e slide")
     dofs = np.array([model.jnt_dofadr[j] for j in joint_ids])
     qadr = np.array([model.jnt_qposadr[j] for j in joint_ids])

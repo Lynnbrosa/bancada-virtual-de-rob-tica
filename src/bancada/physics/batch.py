@@ -857,7 +857,7 @@ class BatchSim:
         if substeps < 1:
             raise BatchError("substeps tem que ser pelo menos 1")
         model = compiled.model
-        if model.njnt == 0 or model.jnt_type[0] != mujoco.mjtJoint.mjJNT_FREE:
+        if model.njnt == 0 or int(model.jnt_type[0]) != int(mujoco.mjtJoint.mjJNT_FREE):
             raise BatchError("o lote supõe um robô com raiz livre na primeira junta")
         self.compiled = compiled
         self.worlds = worlds
