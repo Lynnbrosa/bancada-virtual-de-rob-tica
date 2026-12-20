@@ -10,6 +10,8 @@ errar ate 1 px e a area ate (perimetro x 1 px).
 
 import math
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import mujoco
@@ -64,15 +66,28 @@ def can_render():
     Pular esconde que o criterio da Fase 7 nao foi conferido naquela maquina. Com
     BANCADA_REQUIRE_RENDER=1 no ambiente (para o CI), a falta de contexto vira falha.
     """
-    model = mujoco.MjModel.from_xml_string("<mujoco><worldbody/></mujoco>")
+    # A sondagem roda num subprocesso: num Linux sem tela o MuJoCo pode abortar o
+    # processo (SIGABRT no GLFW) em vez de levantar excecao, o que derrubaria o pytest.
+    probe = (
+        "import mujoco; m = mujoco.MjModel.from_xml_string('<mujoco><worldbody/></mujoco>'); "
+        "mujoco.Renderer(m, 8, 8).close()"
+    )
     try:
-        renderer = mujoco.Renderer(model, 8, 8)
-    except Exception as exc:  # qualquer falha de contexto vale como "nao renderiza"
-        reason = f"mujoco.Renderer não criou contexto OpenGL aqui: {exc!r}"
+        proc = subprocess.run(
+            [sys.executable, "-c", probe], capture_output=True, text=True, timeout=120
+        )
+        failure = (
+            None
+            if proc.returncode == 0
+            else (f"código {proc.returncode}: {(proc.stderr or proc.stdout).strip()[-300:]}")
+        )
+    except subprocess.TimeoutExpired:
+        failure = "a sondagem passou de 120 s"
+    if failure is not None:
+        reason = f"mujoco.Renderer não criou contexto OpenGL aqui ({failure})"
         if os.environ.get("BANCADA_REQUIRE_RENDER", "") == "1":
             pytest.fail(reason)
         pytest.skip(reason)
-    renderer.close()
 
 
 def render(primitives, part=None, **scene_kwargs):
