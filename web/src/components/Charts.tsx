@@ -35,8 +35,8 @@ const CHARTS: ChartDef[] = [
   { id: "uphill_velocity", title: "Velocidade na subida", unit: "m/s", perMotor: false, values: (f) => [f.uphill_velocity] },
 ];
 
-const HEIGHT = 88;
-const PAD = { left: 40, right: 8, top: 6, bottom: 18 };
+const HEIGHT = 124;
+const PAD = { left: 40, right: 8, top: 8, bottom: 20 };
 const MAX_POINTS = 600;
 const SLOTS = 6;
 
@@ -67,6 +67,9 @@ interface Plot {
   paths: string[];
   yTicks: { y: number; label: string }[];
   hasData: boolean;
+  // Faixa do eixo vertical, para por o ponto do cursor na mesma escala das linhas.
+  min: number;
+  max: number;
 }
 
 function buildPlot(def: ChartDef, frames: Frame[], width: number, tMax: number): Plot {
@@ -80,7 +83,7 @@ function buildPlot(def: ChartDef, frames: Frame[], width: number, tMax: number):
   let min = Infinity;
   let max = -Infinity;
   for (const row of rows) for (const v of row) if (v !== null) (min = Math.min(min, v)), (max = Math.max(max, v));
-  if (min === Infinity) return { paths: [], yTicks: [], hasData: false };
+  if (min === Infinity) return { paths: [], yTicks: [], hasData: false, min: 0, max: 1 };
   if (max - min < 1e-9) (min -= 0.5), (max += 0.5);
   const pad = (max - min) * 0.08;
   min -= pad;
@@ -108,24 +111,59 @@ function buildPlot(def: ChartDef, frames: Frame[], width: number, tMax: number):
   const step = marks.length > 1 ? marks[1] - marks[0] : 1;
   const digits = Math.max(0, Math.min(4, Math.ceil(-Math.log10(step) - 1e-9)));
   const yTicks = marks.map((v) => ({ y: y(v), label: num(v, digits) }));
-  return { paths, yTicks, hasData: true };
+  return { paths, yTicks, hasData: true, min, max };
 }
 
 const seriesColor = (i: number) => (i < SLOTS ? `var(--cat-${i + 1})` : "var(--text3)");
 
-function CursorLine({ width, tMax }: { width: number; tMax: number }) {
+// Cursor de tempo: a linha vertical e, em cada serie, um ponto no valor do quadro
+// mostrado (o mesmo quadro da vista 3D). Com uma serie so, o valor vai escrito ao
+// lado do ponto; com varias, os valores ficam na legenda.
+function CursorMark({ def, plot, width, tMax }: { def: ChartDef; plot: Plot; width: number; tMax: number }) {
   const t = useCursor();
   const x = PAD.left + (Math.min(t, tMax) / tMax) * (width - PAD.left - PAD.right);
+  const frame = frameAtCursor();
+  const values = frame ? def.values(frame) : [];
+  const h = HEIGHT - PAD.top - PAD.bottom;
+  const y = (v: number) => PAD.top + (1 - (v - plot.min) / (plot.max - plot.min)) * h;
+  const single = !def.perMotor && values.length > 0 && values[0] !== null ? values[0] : null;
+  const flip = x > width - PAD.right - 72;
   return (
-    <line
-      className="cursor-line"
-      data-testid="chart-cursor"
-      data-x={x.toFixed(2)}
-      x1={x}
-      x2={x}
-      y1={PAD.top}
-      y2={HEIGHT - PAD.bottom}
-    />
+    <g>
+      <line
+        className="cursor-line"
+        data-testid="chart-cursor"
+        data-x={x.toFixed(2)}
+        x1={x}
+        x2={x}
+        y1={PAD.top}
+        y2={HEIGHT - PAD.bottom}
+      />
+      {values.map((v, i) =>
+        v === null || v === undefined ? null : (
+          <circle
+            key={i}
+            className="cursor-dot"
+            data-testid="chart-cursor-dot"
+            cx={x}
+            cy={y(v)}
+            r={3.5}
+            style={{ fill: def.perMotor ? seriesColor(i) : "var(--series)" }}
+          />
+        ),
+      )}
+      {single !== null && (
+        <text
+          className="cursor-value"
+          data-testid="chart-cursor-value"
+          x={flip ? x - 8 : x + 8}
+          y={y(single) - 8 < PAD.top + 10 ? y(single) + 16 : y(single) - 8}
+          textAnchor={flip ? "end" : "start"}
+        >
+          {num(single)} {def.unit}
+        </text>
+      )}
+    </g>
   );
 }
 
@@ -206,7 +244,7 @@ const Chart = memo(function Chart(props: {
             {plot.paths.map((d, i) => (
               <path key={i} className="series" d={d} style={{ stroke: def.perMotor ? seriesColor(i) : "var(--series)" }} data-testid="chart-series" />
             ))}
-            <CursorLine width={width} tMax={tMax} />
+            <CursorMark def={def} plot={plot} width={width} tMax={tMax} />
           </svg>
         )}
       </div>

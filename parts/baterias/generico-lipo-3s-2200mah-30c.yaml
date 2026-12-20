@@ -61,3 +61,34 @@ mass:
     note: "referencia de um pack da mesma especificacao (Spektrum SPMX22003S30, 165,56 g); nao e o pack do robo"
   confidence: estimado
   tol_rel: 0.15
+
+# ---- Fase 6B: corpo e pinos ----
+# Pack generico: nao ha desenho de fabricante. As cotas sao tipicas e precisam ser
+# medidas no pack comprado.
+frame: >-
+  Origem no centro da face de baixo do pack. +Z para cima. +X ao longo do
+  comprimento.
+envelope:
+  - shape: box
+    name: pack
+    size_x: {value: 106, unit: mm, source: {note: "tipico de pack LiPo 3S 2200 mAh; medir o pack comprado"}, confidence: estimado, tol_rel: 0.1}
+    size_y: {value: 34, unit: mm, source: {note: "tipico de pack LiPo 3S 2200 mAh; medir o pack comprado"}, confidence: estimado, tol_rel: 0.1}
+    size_z: {value: 24, unit: mm, source: {note: "tipico de pack LiPo 3S 2200 mAh; medir o pack comprado"}, confidence: estimado, tol_rel: 0.15}
+    at:
+      xyz: [0, 0, 0]
+      unit: mm
+      source: {note: "convencao do referencial desta peca"}
+      confidence: estimado
+pins:
+  - name: POS
+    terminal: out
+    role: alimentacao
+    direction: saida
+    required: true
+    voltage_min: {value: 9.0, unit: V, source: {note: "tensao de corte do pack (3,0 V por celula), a mesma do campo cutoff_voltage"}, confidence: estimado}
+    voltage_max: {value: 12.6, unit: V, source: {note: "pack 3S com carga completa (4,2 V por celula), a mesma do campo full_charge_voltage"}, confidence: estimado}
+  - name: NEG
+    terminal: out
+    role: terra
+    direction: passivo
+    required: true

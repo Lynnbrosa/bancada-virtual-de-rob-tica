@@ -34,6 +34,8 @@ void put_u32(uint8_t* p, uint32_t v) {
   for (int i = 0; i < 4; ++i) p[i] = static_cast<uint8_t>(v >> (8 * i));
 }
 
+void put_i32(uint8_t* p, int32_t v) { put_u32(p, static_cast<uint32_t>(v)); }
+
 void put_f32(uint8_t* p, float v) {
   uint32_t bits;
   memcpy(&bits, &v, sizeof bits);

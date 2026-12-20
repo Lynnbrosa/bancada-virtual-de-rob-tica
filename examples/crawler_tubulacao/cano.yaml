@@ -1,0 +1,39 @@
+# Cano horizontal de 400 mm, alagado ate 50 mm, com lama no fundo.
+#
+# Todos os numeros fisicos abaixo sao ESTIMATIVAS de ponto de partida, nao
+# medidas: troque pelos do seu cano. A lama usa um modelo aproximado, nao
+# validado contra ensaio (ver scenario/schema.py, Pipe.rolling_resistance), e o
+# resultado da simulacao sai marcado com world_approximate.
+name: cano_alagado_com_lama
+world:
+  type: pipe
+  inner_diameter: 400 mm
+  length: 6 m
+  angle: 0 deg
+  wall_thickness: 5 mm
+  segments: 32
+  start: 1 m               # o robo nasce a 1 m da boca
+  material: PVC
+  friction:
+    value: 0.3
+    unit: dimensionless
+    source:
+      note: "chute para roda de borracha sobre PVC com lama; medir no cano real com o robo travado, inclinando ate escorregar"
+    confidence: estimado
+    tol_rel: 0.5
+  rolling_resistance:      # braco de alavanca b: torque de rolamento = b * forca normal
+    value: 3
+    unit: mm
+    source:
+      note: "chute de ordem de grandeza para lama rasa; sem ensaio"
+    confidence: estimado
+    tol_rel: 1.0
+  water:
+    level: 50 mm           # acima da geratriz de baixo do cano
+    density:
+      value: 998
+      unit: kg/m^3
+      source:
+        note: "agua doce limpa a 20 degC, valor de tabela arredondado; agua com lodo e mais densa"
+      confidence: estimado
+      tol_rel: 0.05

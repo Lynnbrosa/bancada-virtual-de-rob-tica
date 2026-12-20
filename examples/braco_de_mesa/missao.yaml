@@ -1,0 +1,9 @@
+# Missao de exemplo. Os valores sao exigencias de projeto, nao numeros fisicos:
+# troque pelos da sua aplicacao. Os vereditos de locomocao, energia e pico
+# eletrico usam o modelo de veiculo com rodas e saem como nao avaliados para o
+# braco; custo e peso valem. A carga de 100 g na ponta esta no robo.yaml (corpo
+# `carga`), nao aqui: a carga util da missao e presa ao corpo raiz, que no braco
+# e a base fixa.
+name: levar a ponta com 100 g ao alvo
+budget: {value: 350, currency: USD}
+max_mass: 2 kg                 # do braco com a carga na ponta

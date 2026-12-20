@@ -19,7 +19,7 @@ from bancada.parts.schema import PartBase
 from bancada.robot.schema import Robot
 from bancada.scenario.schema import Ramp, Scenario
 from bancada.sim.incline import RAMP_UP_TIME, climb, max_incline_sim, vehicle_case
-from bancada.verdict.metrics import with_payload
+from bancada.verdict.metrics import wheelless_reason, with_payload
 from bancada.verdict.schema import Mission
 
 # Um ponto a cada 20 ms nos graficos do relatorio.
@@ -63,6 +63,10 @@ def simulate_nominal(
 ) -> SimCheck:
     if not isinstance(scenario.world, Ramp):
         raise ValueError("a conferencia na simulacao precisa de um cenario do tipo rampa")
+    why = wheelless_reason(robot, library)
+    if why is not None:
+        # Subida de rampa e caso analitico de veiculo nao valem para robo sem rodas.
+        raise ValueError(f"a conferencia na simulacao so existe para veiculo com rodas. {why}")
     loaded = with_payload(robot, mission)
     climbed, trace, compiled = climb(loaded, library, scenario, mission.slope, base_dir)
     case = vehicle_case(compiled)

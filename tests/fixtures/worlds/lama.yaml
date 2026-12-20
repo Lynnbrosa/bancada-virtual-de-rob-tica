@@ -1,0 +1,22 @@
+# Mundo ficticio de teste: lama. Modelo APROXIMADO, nao validado contra ensaio.
+name: lama
+world:
+  type: mud
+  friction:
+    value: 0.3
+    unit: dimensionless
+    source:
+      note: "valor ficticio, escolhido para o teste"
+    confidence: estimado
+  rolling_resistance:      # braco de alavanca b: torque de rolamento = b * forca normal
+    value: 6
+    unit: mm
+    source:
+      note: "valor ficticio, escolhido para o teste"
+    confidence: estimado
+  sinkage:                 # afundamento nominal de um corpo em repouso
+    value: 20
+    unit: mm
+    source:
+      note: "valor ficticio, escolhido para o teste"
+    confidence: estimado

@@ -13,6 +13,9 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
+import mujoco
+import numpy as np
+
 from bancada.analytic.incline import max_incline
 from bancada.analytic.vehicle import autonomy, axle_slip_ratio, cruise, stall, winding_rise
 from bancada.parts.schema import PartBase
@@ -20,8 +23,8 @@ from bancada.power.battery import battery_model
 from bancada.power.motor import derive_motor_constants
 from bancada.power.thermal import _T20_K, COPPER_ALPHA_20C
 from bancada.robot.bom import Bom, bill_of_materials
-from bancada.robot.compile import compile_robot
-from bancada.robot.schema import Body, Joint, Pose, Robot, Sphere
+from bancada.robot.compile import compile_robot, rotation_from_rpy
+from bancada.robot.schema import Body, Box, Cylinder, Joint, Pose, Robot, Sphere
 from bancada.scenario.schema import Scenario
 from bancada.sim.incline import lateral_support, vehicle_case
 from bancada.verdict.schema import Mission
@@ -111,6 +114,106 @@ def with_payload(robot: Robot, mission: Mission) -> Robot:
     )
 
 
+# Distancia ao eixo de giro (m) ate a qual um corpo soldado conta como "no eixo"
+# (cubo de roda). Bem abaixo de qualquer meia barra de elo.
+_ON_AXIS = 0.001
+
+
+def wheelless_reason(robot: Robot, library: dict[str, PartBase]) -> str | None:
+    """Por que os modelos de veiculo (analytic/vehicle.py, sim/incline.py) nao valem
+    para este robo, ou None quando ele pode ser um veiculo com rodas.
+
+    O criterio e positivo, pela estrutura: base presa ao mundo, ou nenhuma junta
+    acionada que possa ser uma roda. Uma junta acionada NAO e roda quando o corpo
+    que ela gira e um elo de perna ou de braco: tem outra junta movel abaixo dele,
+    ou carrega um corpo soldado fora do eixo de giro (a barra do elo; um cubo de
+    roda soldado no eixo nao conta). Tambem nao e roda quando o corpo e uma caixa,
+    ou um cilindro que nao gira em torno do proprio eixo (o eixo do cilindro e o
+    z do corpo). Robo com ao menos uma roda segue pelo caminho de veiculo, com os
+    erros de sempre se estiver malformado.
+    """
+    if robot.base == "fixed":
+        return "A base deste robô é presa ao mundo: ele não se desloca."
+    bodies = {b.name: b for b in robot.bodies}
+    joints = {j.name: j for j in robot.joints}
+    below: dict[str, list[Joint]] = {}
+    for j in robot.joints:
+        below.setdefault(j.parent, []).append(j)
+    driven = [
+        joints[m.drives_joint]
+        for m in robot.mounts
+        if m.drives_joint in joints and m.part in library
+    ]
+    if not driven:
+        return None
+
+    def is_link(joint: Joint) -> bool:
+        """O corpo girado carrega junta movel ou massa soldada fora do eixo."""
+        hub = bodies[joint.child]
+        axis = rotation_from_rpy(hub.pose.rpy) @ np.array(joint.axis, dtype=float)
+        axis /= np.linalg.norm(axis)
+        pending = list(below.get(hub.name, []))
+        while pending:
+            j = pending.pop()
+            if j.type != "fixed":
+                return True
+            offset = np.array(bodies[j.child].pose.xyz) - np.array(hub.pose.xyz)
+            if np.linalg.norm(offset - (offset @ axis) * axis) > _ON_AXIS:
+                return True
+            pending.extend(below.get(j.child, []))
+        return False
+
+    def may_be_wheel(joint: Joint) -> bool:
+        if joint.type != "hinge" or is_link(joint):
+            return False
+        g = bodies[joint.child].geometry
+        if isinstance(g, Box):
+            return False
+        if isinstance(g, Cylinder):
+            x, y, z = joint.axis
+            return math.hypot(x, y) <= 1e-6 * abs(z)
+        return True
+
+    if any(may_be_wheel(j) for j in driven):
+        return None
+    return "Nenhuma junta acionada deste robô é uma roda: ele não anda sobre rodas."
+
+
+_BROWNOUT_REASON = (
+    "O robô ainda não descreve o microcontrolador nem o regulador que o alimenta. "
+    "O teste entra quando essas duas peças forem escolhidas."
+)
+_STRUCTURE_REASON = "Depende da análise por elementos finitos, que entra na Fase 8."
+
+
+def _evaluate_wheelless(design: Design, why: str) -> tuple[dict[str, Metric], Bom]:
+    """Robo sem rodas: so custo e peso tem conta. Os outros testes saem sem
+    veredito, com o motivo; nenhum numero de veiculo e mostrado."""
+    mission, library = design.mission, design.library
+    robot = with_payload(design.robot, mission)
+    compiled = compile_robot(robot, library, design.scenario, base_dir=design.base_dir)
+    reason = (
+        f"{why} A conta deste teste usa o modelo analítico de veículo com rodas em dois "
+        "eixos, que não vale aqui. Use a simulação completa para avaliar."
+    )
+    out = {test_id: Metric(reason=reason) for test_id, _ in TESTS}
+    out["manipulacao"] = Metric(
+        reason=(
+            "Alcance, carga nas juntas e força de aperto ainda não têm conta analítica nos "
+            "vereditos. Use a simulação completa para avaliar."
+        )
+    )
+    out["eletrico.brownout_mcu"] = Metric(unit="V", reason=_BROWNOUT_REASON)
+    out["estrutural.tensao"] = Metric(reason=_STRUCTURE_REASON)
+    bom = bill_of_materials(design.robot, library)
+    out["custo"] = _cost(bom, mission)
+    # Massa total do modelo compilado (estrutura mais pecas montadas), sem dinamica.
+    root = mujoco.mj_name2id(compiled.model, mujoco.mjtObj.mjOBJ_BODY, compiled.root_body)
+    payload = mission.payload.mass if mission.payload else 0.0
+    out["peso"] = _weight(bom, float(compiled.model.body_subtreemass[root]) - payload, mission)
+    return out, bom
+
+
 def _deg(x: float) -> float:
     return math.degrees(x)
 
@@ -143,6 +246,9 @@ _REASON = {
 
 def evaluate(design: Design) -> tuple[dict[str, Metric], Bom]:
     mission, library = design.mission, design.library
+    why = wheelless_reason(design.robot, library)
+    if why is not None:
+        return _evaluate_wheelless(design, why)
     robot = with_payload(design.robot, mission)
     compiled = compile_robot(robot, library, design.scenario, base_dir=design.base_dir)
     case = vehicle_case(compiled)
@@ -377,25 +483,21 @@ def evaluate(design: Design) -> tuple[dict[str, Metric], Bom]:
             f"para {_n(low.bus_voltage, 2)} V; o driver precisa de {_n(threshold, 1)} V."
         ),
     )
-    out["eletrico.brownout_mcu"] = Metric(
-        unit="V",
-        reason=(
-            "O robô ainda não descreve o microcontrolador nem o regulador que o alimenta. "
-            "O teste entra quando essas duas peças forem escolhidas."
-        ),
-    )
+    out["eletrico.brownout_mcu"] = Metric(unit="V", reason=_BROWNOUT_REASON)
 
-    out["estrutural.tensao"] = Metric(
-        reason="Depende da análise por elementos finitos, que entra na Fase 8."
-    )
+    out["estrutural.tensao"] = Metric(reason=_STRUCTURE_REASON)
 
     # Custo e peso --------------------------------------------------------
     bom = bill_of_materials(design.robot, library)
     out["custo"] = _cost(bom, mission)
-    robot_mass = case.mass - payload
+    out["peso"] = _weight(bom, case.mass - payload, mission)
+    return out, bom
+
+
+def _weight(bom: Bom, robot_mass: float, mission: Mission) -> Metric:
     heaviest = max(bom.lines, key=lambda line: (line.unit_mass or 0.0) * line.quantity)
     parts_heaviest = (heaviest.unit_mass or 0.0) * heaviest.quantity
-    out["peso"] = Metric(
+    return Metric(
         unit="kg",
         capacity=mission.max_mass,
         demand=robot_mass,
@@ -405,7 +507,6 @@ def evaluate(design: Design) -> tuple[dict[str, Metric], Bom]:
         ),
         bottleneck=heaviest.part_id if parts_heaviest > bom.structure_mass else None,
     )
-    return out, bom
 
 
 _BINDING = {"tracao": "tração", "torque": "torque", "tombamento": "tombamento"}

@@ -4,8 +4,47 @@
 // nao fazem parte do documento.
 
 import { createContext, useContext, type Dispatch } from "react";
-import type { ApiError, CheckResult, Doc, Json, Part, Selection, Snapshot, VerdictResult } from "../types";
+import type {
+  ApiError,
+  BodyMountPoint,
+  CheckResult,
+  Doc,
+  Json,
+  Part,
+  Selection,
+  Snapshot,
+  VerdictResult,
+  WiringResult,
+} from "../types";
 import { applyBatch, replay, type LogEntry, type Op } from "./ops";
+
+// Encaixe lembrado pela interface para uma montagem que entrou por encaixe: e o
+// que o controle de girar entre as posicoes do circulo de furos precisa. Nao vai
+// para o documento do robo (o schema nao tem esse campo).
+export interface FitMemo {
+  // Ponto da peca que se moveu.
+  moving: string;
+  // Onde encaixou: ponto de outra montagem, ou ponto de um corpo.
+  fixed: { kind: "mount" | "body"; owner: string; point: string };
+  positions: number;
+  position: number;
+  // A pose que este encaixe gravou (JSON). O controle de posicoes so vale
+  // enquanto a montagem esta nessa pose: depois de desfazer, mover a mao ou
+  // reaproveitar o nome, o encaixe lembrado nao descreve mais a montagem.
+  pose: string;
+}
+
+export interface FitMessage {
+  ok: boolean;
+  text: string;
+}
+
+// O que da cena depende: corpos, juntas e cenario. Enquanto isso nao muda, a
+// ultima cena valida continua valendo para desenhar e arrastar, mesmo com erro em
+// outra parte do documento (uma peca recem montada ainda sem fios, por exemplo).
+export function structureKey(doc: Doc): string {
+  return JSON.stringify([doc.robot.bodies, doc.robot.joints ?? [], doc.scenario]);
+}
 
 export interface State {
   doc: Doc | null;
@@ -20,6 +59,23 @@ export interface State {
   checkedRevision: number;
   checking: boolean;
   errors: ApiError[];
+  // structureKey do documento que gerou `check`.
+  checkedStructure: string;
+  // Aba do centro. Separada de `view`, que toda edicao leva de volta para "edit".
+  tab: "3d" | "eletrica" | "oficina";
+  // Achados das ligacoes (POST /api/wiring) e a revisao a que pertencem.
+  wiring: WiringResult | null;
+  wiringRevision: number;
+  wiringErrors: ApiError[];
+  // Pontos de fixacao por corpo: os que a peca da oficina de cada corpo `solido`
+  // declara. Saem do documento do robo (solidMesh.ts pede ao servidor e a vista 3D
+  // despacha "body-points"), entao valem depois de abrir, desfazer e refazer.
+  bodyPoints: Record<string, BodyMountPoint[]>;
+  // Encaixes lembrados, por nome de montagem, e a ultima mensagem de encaixe.
+  fits: Record<string, FitMemo>;
+  fitMessage: FitMessage | null;
+  // Peca sendo arrastada do catalogo (id), para mostrar os pontos de fixacao.
+  dragPart: string | null;
   view: "edit" | "sim";
   dock: "charts" | "verdicts" | "compare";
   verdicts: VerdictResult | null;
@@ -39,6 +95,13 @@ export type Action =
   | { type: "checking" }
   | { type: "checked"; revision: number; result: CheckResult }
   | { type: "check-failed"; revision: number; errors: ApiError[] }
+  | { type: "tab"; tab: State["tab"] }
+  | { type: "wiring-done"; revision: number; result: WiringResult }
+  | { type: "wiring-failed"; revision: number; errors: ApiError[] }
+  | { type: "body-points"; points: Record<string, BodyMountPoint[]> }
+  | { type: "fit-memo"; mount: string; memo: FitMemo }
+  | { type: "fit-message"; message: FitMessage | null }
+  | { type: "drag-part"; part: string | null }
   | { type: "view"; view: "edit" | "sim" }
   | { type: "dock"; dock: State["dock"] }
   | { type: "verdict-start" }
@@ -60,6 +123,15 @@ export const initialState: State = {
   checkedRevision: -1,
   checking: false,
   errors: [],
+  checkedStructure: "",
+  tab: "3d",
+  wiring: null,
+  wiringRevision: -1,
+  wiringErrors: [],
+  bodyPoints: {},
+  fits: {},
+  fitMessage: null,
+  dragPart: null,
   view: "edit",
   dock: "charts",
   verdicts: null,
@@ -75,9 +147,21 @@ const EMPTY: Doc = { robot: { name: "", bodies: [] }, scenario: {}, mission: {} 
 function selectionStillExists(doc: Doc, selection: Selection): Selection {
   if (!selection) return null;
   const robot = doc.robot;
-  if (selection.kind === "wire") return Number(selection.name) < (robot.wires ?? []).length ? selection : null;
+  if (selection.kind === "wire") return (robot.wires ?? []).some((w) => w.id === selection.name) ? selection : null;
   const list = selection.kind === "body" ? robot.bodies : selection.kind === "joint" ? robot.joints : robot.mounts;
   return (list ?? []).some((item) => item.name === selection.name) ? selection : null;
+}
+
+// Os pontos de fixacao acompanham o corpo quando ele troca de nome.
+function renamedBodies(points: State["bodyPoints"], ops: Op[]): State["bodyPoints"] {
+  let out = points;
+  for (const op of ops) {
+    if (op.op === "rename" && op.entity === "body" && out[op.name]) {
+      const { [op.name]: moved, ...rest } = out;
+      out = { ...rest, [op.to]: moved };
+    }
+  }
+  return out;
 }
 
 export function reducer(state: State, action: Action): State {
@@ -96,6 +180,11 @@ export function reducer(state: State, action: Action): State {
         selection: selectionStillExists(doc, action.select !== undefined ? action.select : state.selection),
         view: "edit",
         check: loaded ? null : state.check,
+        checkedStructure: loaded ? "" : state.checkedStructure,
+        wiring: loaded ? null : state.wiring,
+        bodyPoints: loaded ? {} : renamedBodies(state.bodyPoints, action.ops),
+        fits: loaded ? {} : state.fits,
+        fitMessage: loaded ? null : state.fitMessage,
         notice: [],
       };
     }
@@ -135,16 +224,42 @@ export function reducer(state: State, action: Action): State {
       return { ...state, checking: true };
     case "checked":
       if (action.revision !== state.revision) return state;
-      return { ...state, check: action.result, checkedRevision: action.revision, checking: false, errors: [] };
+      return {
+        ...state,
+        check: action.result,
+        checkedRevision: action.revision,
+        checkedStructure: state.doc ? structureKey(state.doc) : "",
+        checking: false,
+        errors: [],
+      };
     case "check-failed":
       if (action.revision !== state.revision) return state;
       return { ...state, checking: false, errors: action.errors };
+    case "tab":
+      return { ...state, tab: action.tab };
+    case "wiring-done":
+      if (action.revision !== state.revision) return state;
+      return { ...state, wiring: action.result, wiringRevision: action.revision, wiringErrors: [] };
+    case "wiring-failed":
+      if (action.revision !== state.revision) return state;
+      return { ...state, wiring: null, wiringRevision: action.revision, wiringErrors: action.errors };
+    case "body-points":
+      return { ...state, bodyPoints: action.points };
+    case "fit-memo":
+      return { ...state, fits: { ...state.fits, [action.mount]: action.memo } };
+    case "fit-message":
+      // A mensagem aparece por cima da vista 3D.
+      return { ...state, fitMessage: action.message, tab: action.message ? "3d" : state.tab };
+    case "drag-part":
+      return { ...state, dragPart: action.part };
     case "view":
-      return { ...state, view: action.view };
+      // A simulacao e vista na aba 3D: quem a pede da aba eletrica e levado para la.
+      return { ...state, view: action.view, tab: action.view === "sim" ? "3d" : state.tab };
     case "dock":
       return { ...state, dock: action.dock };
     case "verdict-start":
-      return { ...state, verdictBusy: true, verdictErrors: [] };
+      // A tabela de vereditos fica no painel de baixo da aba 3D.
+      return { ...state, verdictBusy: true, verdictErrors: [], tab: "3d" };
     case "verdict-done":
       return { ...state, verdictBusy: false, verdicts: action.result, verdictRevision: action.revision, dock: "verdicts" };
     case "verdict-failed":

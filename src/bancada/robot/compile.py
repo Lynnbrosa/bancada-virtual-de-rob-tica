@@ -4,7 +4,8 @@ Convencoes do arquivo do robo:
 - Todas as poses (corpos e montagens) sao dadas no referencial do robo, na
   configuracao de montagem: x para a frente, z para cima, z = 0 no chao.
 - A junta fica na origem do corpo filho; `axis` e dado no referencial do filho.
-- O corpo que nao e filho de nenhuma junta e a raiz e recebe uma junta livre.
+- O corpo que nao e filho de nenhuma junta e a raiz e recebe uma junta livre;
+  com `base: fixed` no robo, a raiz fica presa ao mundo, sem junta.
 
 O MJCF gerado e texto: da para salvar, abrir no visualizador do MuJoCo e auditar.
 """
@@ -22,8 +23,11 @@ import numpy as np
 
 from bancada.parts.schema import Battery, DCGearMotor, MotorDriver, PartBase
 from bancada.power.motor import derive_motor_constants
-from bancada.robot.schema import Body, Box, Cylinder, Mesh, Pose, Robot, Sphere
-from bancada.scenario.schema import Ramp, Scenario
+from bancada.robot.schema import Body, Box, Cylinder, Mesh, Pose, Robot, Solid, Sphere
+from bancada.robot.solid import SolidBody, SolidError, build_solid_body, piece_doc
+from bancada.robot.wiring import WiringError, check_wiring, terminal_links
+from bancada.scenario.schema import Scenario
+from bancada.scenario.worlds import WorldError, WorldXml, world_mjcf
 
 # Folga inicial entre o robo e o chao, para nao nascer penetrando. O robo cai
 # essa distancia no primeiro instante (1 mm: desprezivel frente a qualquer cota).
@@ -104,21 +108,21 @@ class Compiled:
     world_rotation: np.ndarray = field(repr=False)
     uphill: np.ndarray = field(repr=False)
     friction: float = 0.0
+    # O mundo como entrou no MJCF: avisos e a marca de modelo aproximado.
+    world: WorldXml | None = None
+    # A raiz esta presa ao mundo (Robot.base == "fixed"): nao ha velocidade de raiz.
+    fixed_base: bool = False
 
 
-def _split(endpoint: str) -> tuple[str, str]:
-    mount, terminal = endpoint.split(".", 1)
-    return mount, terminal
-
-
-def _other_end(robot: Robot, mount: str, terminal: str) -> tuple[str, str]:
-    found = []
-    for wire in robot.wires:
-        a, b = _split(wire.a), _split(wire.b)
-        if a == (mount, terminal):
-            found.append(b)
-        elif b == (mount, terminal):
-            found.append(a)
+def _other_end(
+    robot: Robot, library: dict[str, PartBase], mount: str, terminal: str
+) -> tuple[str, str]:
+    """O terminal ligado a `mount.terminal`. Aceita fio de terminal e fio de pino
+    (robot/wiring.py reduz cada ponta ao terminal do seu pino)."""
+    try:
+        found = sorted(terminal_links(robot, library, mount, terminal))
+    except WiringError as exc:
+        raise CompileError(str(exc)) from exc
     if len(found) != 1:
         raise CompileError(
             f"terminal '{mount}.{terminal}' precisa de exatamente uma ligacao; achei {len(found)}"
@@ -135,6 +139,15 @@ def _relative(parent: Pose | None, child: Pose) -> tuple[np.ndarray, np.ndarray]
     return rp.T @ (pc - np.array(parent.xyz)), rp.T @ rc
 
 
+def _mesh_asset(name: str, vertices: np.ndarray, faces: np.ndarray, *, exact: bool) -> str:
+    """Malha embutida no MJCF. `exact`: a inercia e integrada sobre a malha fechada,
+    e nao sobre o fecho convexo (atributo `inertia` da malha, MuJoCo 3)."""
+    vertex = " ".join(f"{v:.9g}" for v in np.asarray(vertices, dtype=float).ravel())
+    face = " ".join(str(int(i)) for i in np.asarray(faces).ravel())
+    inertia = ' inertia="exact"' if exact else ""
+    return f'<mesh name={quoteattr(name)} vertex="{vertex}" face="{face}"{inertia}/>'
+
+
 def build_mjcf(
     robot: Robot,
     library: dict[str, PartBase],
@@ -142,12 +155,31 @@ def build_mjcf(
     *,
     base_dir: Path | None = None,
     timestep: float = 0.001,
+    scenario_dir: Path | None = None,
 ) -> str:
     """So o MJCF (corpos, juntas, massas, mundo), sem resolver a parte eletrica."""
-    return _build(robot, library, scenario, base_dir, timestep)[0]
+    return _build(robot, library, scenario, base_dir, timestep, scenario_dir)[0]
 
 
-def _build(robot, library, scenario, base_dir, timestep):
+def _half_width(robot: Robot) -> float:
+    """Maior |y| que o robo ocupa (conservador). Serve para nascer apoiado na
+    parede curva de um cano (scenario/worlds.py, pipe_wall_height)."""
+    widest = 0.0
+    for body in robot.bodies:
+        g = body.geometry
+        if isinstance(g, Box):
+            reach = max(g.size) / 2
+        elif isinstance(g, Cylinder):
+            reach = max(g.radius, g.length / 2)
+        elif isinstance(g, Sphere):
+            reach = g.radius
+        else:
+            reach = 0.0
+        widest = max(widest, abs(body.pose.xyz[1]) + reach)
+    return widest
+
+
+def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None):
     bodies = {b.name: b for b in robot.bodies}
     if len(bodies) != len(robot.bodies):
         raise CompileError("nomes de corpos repetidos")
@@ -190,21 +222,60 @@ def _build(robot, library, scenario, base_dir, timestep):
         part_of(mount.name)
 
     # --- mundo ---
-    world = scenario.world
-    angle = world.angle if isinstance(world, Ramp) else 0.0
-    # Rampa: plano girado em torno de y de modo que +x suba. Ry(-angle) leva
-    # x para (cos, 0, sin). O plano do MuJoCo e infinito para colisao; length e
-    # width so definem o tamanho desenhado.
-    rw = rotation_from_rpy((0.0, -angle, 0.0))
-    uphill = rw @ np.array([1.0, 0.0, 0.0])
-    half = (world.length / 2, world.width / 2) if isinstance(world, Ramp) else (5.0, 5.0)
-    mu = world.friction.si
+    # Geoms do chao, rotacao, origem e atrito vem de scenario/worlds.py. O arquivo
+    # de uma varredura 3D e relativo a pasta do cenario (scenario_dir); sem ela,
+    # vale a pasta do robo.
+    try:
+        wx = world_mjcf(
+            scenario.world,
+            base_dir=scenario_dir or base_dir,
+            gravity=scenario.gravity,
+            robot_half_width=_half_width(robot),
+        )
+    except WorldError as exc:
+        raise CompileError(str(exc)) from exc
+    rw, uphill, mu = wx.rotation, wx.uphill, wx.friction
 
-    assets: list[str] = []
+    assets: list[str] = list(wx.assets)
     geom_common = f'condim="3" friction="{_fmt(mu)} 0.005 0.0001"'
+
+    solids: dict[str, SolidBody] = {}
+
+    def solid_xml(body: Body) -> str:
+        """Peca da oficina: malha com massa e inercia, e a colisao (robot/solid.py)."""
+        piece = body.geometry.piece
+        if piece not in solids:
+            try:
+                solids[piece] = build_solid_body(piece_doc(robot, piece, base_dir), library)
+            except SolidError as exc:
+                raise CompileError(f"corpo '{body.name}': {exc}") from exc
+            solid = solids[piece]
+            assets.append(_mesh_asset(f"peca_{piece}", solid.vertices, solid.faces, exact=True))
+            for i, (vertices, faces) in enumerate(solid.hulls):
+                assets.append(_mesh_asset(f"peca_{piece}_c{i}", vertices, faces, exact=False))
+        solid = solids[piece]
+        mass = body.mass if body.mass is not None else solid.mass
+        name = quoteattr(body.name)
+        if not solid.hulls:
+            return (
+                f'<geom name={name} type="mesh" mesh={quoteattr("peca_" + piece)} '
+                f'mass="{_fmt(mass)}" {geom_common}/>'
+            )
+        lines = [
+            f'<geom name={name} type="mesh" mesh={quoteattr("peca_" + piece)} '
+            f'mass="{_fmt(mass)}" contype="0" conaffinity="0"/>'
+        ]
+        for i in range(len(solid.hulls)):
+            lines.append(
+                f'<geom name={quoteattr(f"{body.name}_c{i}")} type="mesh" '
+                f'mesh={quoteattr(f"peca_{piece}_c{i}")} mass="0" group="3" {geom_common}/>'
+            )
+        return "\n".join(lines)
 
     def geom_xml(body: Body) -> str:
         g = body.geometry
+        if isinstance(g, Solid):
+            return solid_xml(body)
         if body.mass is None:
             raise CompileError(
                 f"corpo '{body.name}': informe mass (massa por material entra com a categoria "
@@ -250,7 +321,8 @@ def _build(robot, library, scenario, base_dir, timestep):
     def body_xml(name: str, parent: str | None, indent: str) -> list[str]:
         body = bodies[name]
         if parent is None:
-            pos = rw @ (np.array(body.pose.xyz) + np.array([0.0, 0.0, SPAWN_CLEARANCE]))
+            local = np.array(body.pose.xyz) + np.array([0.0, 0.0, SPAWN_CLEARANCE])
+            pos = wx.origin + rw @ local
             rot = rw @ rotation_from_rpy(body.pose.rpy)
         else:
             pos, rot = _relative(bodies[parent].pose, body.pose)
@@ -259,7 +331,9 @@ def _build(robot, library, scenario, base_dir, timestep):
         ]
         inner = indent + "  "
         if parent is None:
-            lines.append(f"{inner}<freejoint name={quoteattr(name + '_free')}/>")
+            # Base fixa: corpo sem junta, filho do mundo, fica soldado a ele.
+            if robot.base == "free":
+                lines.append(f"{inner}<freejoint name={quoteattr(name + '_free')}/>")
         else:
             joint = joint_of_child[name]
             if joint.type == "fixed":
@@ -319,9 +393,10 @@ def _build(robot, library, scenario, base_dir, timestep):
             *[f"    {a}" for a in assets],
             "  </asset>",
             "  <worldbody>",
-            f'    <geom name="ground" type="plane" size="{_fmt([half[0], half[1], 0.1])}" '
-            f'quat="{_fmt(_quat(rw))}" {geom_common}/>',
+            *[f"    {g}" for g in wx.geoms],
             *body_lines,
+            # Objetos soltos depois do robo: sim/run.py le qvel[0:3] como a raiz.
+            *[f"    {b}" for b in wx.bodies],
             "  </worldbody>",
             "  <actuator>",
             *actuators,
@@ -329,7 +404,7 @@ def _build(robot, library, scenario, base_dir, timestep):
             "</mujoco>",
         ]
     )
-    return xml, root, rw, uphill, mu, motor_mounts, mounts
+    return xml, root, rw, uphill, mu, motor_mounts, mounts, wx
 
 
 def compile_robot(
@@ -339,18 +414,26 @@ def compile_robot(
     *,
     base_dir: Path | None = None,
     timestep: float = 0.001,
+    scenario_dir: Path | None = None,
 ) -> Compiled:
-    xml, root, rw, uphill, mu, motor_mounts, mounts = _build(
-        robot, library, scenario, base_dir, timestep
+    xml, root, rw, uphill, mu, motor_mounts, mounts, wx = _build(
+        robot, library, scenario, base_dir, timestep, scenario_dir
     )
     model = mujoco.MjModel.from_xml_string(xml)
+
+    # Erro de ligacao (polaridade, saida em saida, tensao, pino obrigatorio solto)
+    # impede a compilacao: simular um robo ligado errado daria um veredito falso.
+    # So vale para pecas com bloco `pins`; as outras nao sao checadas.
+    wiring_errors = check_wiring(robot, library).errors
+    if wiring_errors:
+        raise CompileError("; ".join(f.message for f in wiring_errors))
 
     # --- topologia eletrica: motor -> canal do driver -> bateria ---
     slots: list[MotorSlot] = []
     used_channels: set[tuple[str, int]] = set()
     battery_mounts: set[str] = set()
     for mount in motor_mounts:
-        drv_name, terminal = _other_end(robot, mount.name, "power")
+        drv_name, terminal = _other_end(robot, library, mount.name, "power")
         if drv_name not in mounts or not isinstance(library[mounts[drv_name].part], MotorDriver):
             raise CompileError(f"motor '{mount.name}' tem que estar ligado a um driver")
         driver = library[mounts[drv_name].part]
@@ -364,7 +447,7 @@ def compile_robot(
         if (drv_name, channel) in used_channels:
             raise CompileError(f"canal '{drv_name}.{terminal}' ligado a dois motores")
         used_channels.add((drv_name, channel))
-        bat_name, bat_terminal = _other_end(robot, drv_name, "vin")
+        bat_name, bat_terminal = _other_end(robot, library, drv_name, "vin")
         if (
             bat_name not in mounts
             or not isinstance(library[mounts[bat_name].part], Battery)
@@ -405,4 +488,6 @@ def compile_robot(
         world_rotation=rw,
         uphill=uphill,
         friction=mu,
+        world=wx,
+        fixed_base=robot.base == "fixed",
     )

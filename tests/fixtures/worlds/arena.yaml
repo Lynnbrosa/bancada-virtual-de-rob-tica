@@ -1,0 +1,44 @@
+# Mundo ficticio de teste: piso plano com objetos soltos para manipular.
+name: arena_com_objetos
+world:
+  type: arena
+  friction:
+    value: 0.6
+    unit: dimensionless
+    source:
+      note: "valor ficticio, escolhido para o teste"
+    confidence: estimado
+  objects:
+    - name: caixa
+      geometry: {shape: box, size: [100 mm, 80 mm, 60 mm]}
+      mass:
+        value: 250
+        unit: g
+        source:
+          note: "valor ficticio, escolhido para o teste"
+        confidence: estimado
+      pose: {xyz: [400 mm, 0 mm, 30 mm]}
+    - name: lata
+      geometry: {shape: cylinder, radius: 33 mm, length: 120 mm}
+      mass:
+        value: 350
+        unit: g
+        source:
+          note: "valor ficticio, escolhido para o teste"
+        confidence: estimado
+      pose: {xyz: [400 mm, 200 mm, 60 mm]}
+      friction:
+        value: 0.4
+        unit: dimensionless
+        source:
+          note: "valor ficticio, escolhido para o teste"
+        confidence: estimado
+    - name: bola
+      geometry: {shape: sphere, radius: 30 mm}
+      mass:
+        value: 60
+        unit: g
+        source:
+          note: "valor ficticio, escolhido para o teste"
+        confidence: estimado
+      pose: {xyz: [400 mm, -200 mm, 30 mm]}

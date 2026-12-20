@@ -71,3 +71,77 @@ offers:
     currency: USD
     url: https://www.pololu.com/product/2507
     checked_on: 2026-12-18
+
+# ---- Fase 6B: corpo e pinos ----
+# Sem pontos de fixacao: a posicao dos furos da placa nao foi conferida.
+frame: >-
+  Origem no centro da face de baixo da placa. +Z sai pela face dos componentes.
+  +X ao longo do lado maior (65 mm).
+model_3d:
+  source_url: https://www.pololu.com/file/0J1404/pololu-dual-vnh5019-motor-driver-shield.step
+  license: nao_declarada
+  redistributable: false
+  sha256: 6be194f30803c24f8f51326bbedb4c127397e58d4a8a1f7d34993f003d82f9e2
+  file_unit: mm
+envelope:
+  - shape: box
+    name: placa
+    size_x: {value: 2.56, unit: inch, source: {url: "https://www.pololu.com/product/2507/specs", note: "no STEP: 65,02 mm"}, confidence: datasheet}
+    size_y: {value: 2.02, unit: inch, source: {url: "https://www.pololu.com/product/2507/specs", note: "no STEP: 51,31 mm"}, confidence: datasheet}
+    size_z: {value: 0.38, unit: inch, source: {url: "https://www.pololu.com/product/2507/specs", note: "altura com componentes; o STEP mede 7,67 mm"}, confidence: datasheet}
+    at:
+      xyz: [0, 0, 0]
+      unit: mm
+      source: {note: "convencao do referencial desta peca"}
+      confidence: estimado
+pins:
+  - name: VIN
+    terminal: vin
+    role: alimentacao
+    direction: entrada
+    required: true
+    voltage_min: {value: 5.5, unit: V, source: {url: "https://www.pololu.com/product/2507/specs"}, confidence: datasheet}
+    voltage_max: {value: 24, unit: V, source: {url: "https://www.pololu.com/product/2507/specs"}, confidence: datasheet}
+  - name: GND
+    terminal: vin
+    role: terra
+    direction: passivo
+    required: true
+  - name: M1A
+    terminal: m1
+    role: motor
+    direction: saida
+    voltage_min: {value: -24, unit: V, source: {url: "https://www.pololu.com/product/2507/specs", note: "ponte H: ate a tensao de alimentacao, nos dois sentidos"}, confidence: datasheet}
+    voltage_max: {value: 24, unit: V, source: {url: "https://www.pololu.com/product/2507/specs", note: "ponte H: ate a tensao de alimentacao"}, confidence: datasheet}
+  - name: M1B
+    terminal: m1
+    role: motor
+    direction: saida
+    voltage_min: {value: -24, unit: V, source: {url: "https://www.pololu.com/product/2507/specs", note: "ponte H: ate a tensao de alimentacao, nos dois sentidos"}, confidence: datasheet}
+    voltage_max: {value: 24, unit: V, source: {url: "https://www.pololu.com/product/2507/specs", note: "ponte H: ate a tensao de alimentacao"}, confidence: datasheet}
+  - name: M2A
+    terminal: m2
+    role: motor
+    direction: saida
+    voltage_min: {value: -24, unit: V, source: {url: "https://www.pololu.com/product/2507/specs", note: "ponte H: ate a tensao de alimentacao, nos dois sentidos"}, confidence: datasheet}
+    voltage_max: {value: 24, unit: V, source: {url: "https://www.pololu.com/product/2507/specs", note: "ponte H: ate a tensao de alimentacao"}, confidence: datasheet}
+  - name: M2B
+    terminal: m2
+    role: motor
+    direction: saida
+    voltage_min: {value: -24, unit: V, source: {url: "https://www.pololu.com/product/2507/specs", note: "ponte H: ate a tensao de alimentacao, nos dois sentidos"}, confidence: datasheet}
+    voltage_max: {value: 24, unit: V, source: {url: "https://www.pololu.com/product/2507/specs", note: "ponte H: ate a tensao de alimentacao"}, confidence: datasheet}
+  # Entradas de logica de cada canal. A placa aceita logica de 3,3 V e de 5 V; o
+  # limite superior exato do pino nao foi conferido no datasheet do VNH5019.
+  - name: M1PWM
+    terminal: ctrl1
+    role: pwm
+    direction: entrada
+    voltage_min: {value: 0, unit: V, source: {note: "nivel logico baixo"}, confidence: estimado}
+    voltage_max: {value: 5, unit: V, source: {note: "a placa aceita logica de 3,3 V e de 5 V (pagina do produto); limite absoluto do pino nao conferido"}, confidence: estimado}
+  - name: M2PWM
+    terminal: ctrl2
+    role: pwm
+    direction: entrada
+    voltage_min: {value: 0, unit: V, source: {note: "nivel logico baixo"}, confidence: estimado}
+    voltage_max: {value: 5, unit: V, source: {note: "a placa aceita logica de 3,3 V e de 5 V (pagina do produto); limite absoluto do pino nao conferido"}, confidence: estimado}

@@ -36,7 +36,11 @@ pytestmark = [
 
 
 @pytest.fixture(scope="module")
-def server():
+def server(tmp_path_factory):
+    # Sem modelos 3D locais: a vista desenha o corpo de reserva em qualquer maquina,
+    # mesmo naquela em que o STEP do fabricante foi baixado.
+    previous = os.environ.get("BANCADA_MODELS_DIR")
+    os.environ["BANCADA_MODELS_DIR"] = str(tmp_path_factory.mktemp("sem-modelos"))
     import uvicorn
 
     from bancada.server.app import create_app
@@ -55,6 +59,10 @@ def server():
     yield f"http://127.0.0.1:{port}"
     instance.should_exit = True
     thread.join(timeout=10)
+    if previous is None:
+        os.environ.pop("BANCADA_MODELS_DIR", None)
+    else:
+        os.environ["BANCADA_MODELS_DIR"] = previous
 
 
 @pytest.fixture(scope="module")
@@ -105,6 +113,14 @@ def wait_checked(page):
             return app && app.dataset.revision === app.dataset.checked;
         }"""
     )
+
+
+def wire(page, a, b):
+    """Liga dois pinos pela vista eletrica e volta para a vista 3D."""
+    page.get_by_test_id("view-tab-eletrica").click()
+    page.get_by_test_id(f"pin-{a}").click()
+    page.get_by_test_id(f"pin-{b}").click()
+    page.get_by_test_id("view-tab-3d").click()
 
 
 def number(page, test_id, attribute="data-value"):
@@ -175,6 +191,13 @@ def test_create_edit_simulate_and_report(server, browser):
     page.get_by_test_id("tree-body-chassi").click()
     page.get_by_test_id("add-part").click()
     page.get_by_test_id("tree-mount-driver_3").wait_for()
+    # Driver sem alimentacao nao compila: o painel diz qual pino falta (Fase 6B).
+    panel = page.get_by_test_id("error-panel")
+    panel.wait_for()
+    assert "pino obrigatório sem ligação: 'driver_3.VIN'" in panel.inner_text()
+    wire(page, "driver_3.VIN", "bateria.POS")
+    wire(page, "driver_3.GND", "bateria.NEG")
+    panel.wait_for(state="detached")
     wait_checked(page)
     assert number(page, "total-mass") == pytest.approx(mass + 0.018, abs=1e-4)
     assert number(page, "total-cost") == pytest.approx(cost + 39.95, abs=0.01)
@@ -324,13 +347,15 @@ def test_invalid_edit_shows_the_error_panel(server, browser):
     wait_checked(page)
     assert number(page, "total-mass") == pytest.approx(mass_before, abs=1e-4)
 
-    # Fio: duas listas montagem.terminal. Religar um motor a um canal ocupado e erro.
-    page.get_by_test_id("tree-wire-2").click()
-    assert page.get_by_test_id("field-wire-a").input_value() == "motor_de.power"
-    page.get_by_test_id("field-wire-b").select_option("driver_dianteiro.m2")
+    # Fio: enderecado pelo id, com duas listas montagem.pino. Religar um pino do
+    # motor ao canal de outro motor deixa o terminal do motor em dois canais: erro.
+    page.get_by_test_id("tree-wire-w5").click()
+    assert page.get_by_test_id("inspector").locator("h2").inner_text() == "Fio w5"
+    assert page.get_by_test_id("field-wire-a").input_value() == "motor_de.M1"
+    page.get_by_test_id("field-wire-b").select_option("driver_dianteiro.M2A")
     panel.wait_for()
-    assert "driver_dianteiro.m2" in panel.inner_text()
-    page.get_by_test_id("field-wire-b").select_option("driver_dianteiro.m1")
+    assert "motor_de.power" in panel.inner_text()
+    page.get_by_test_id("field-wire-b").select_option("driver_dianteiro.M1A")
     panel.wait_for(state="detached")
     assert outside == [] and problems == []
     page.context.close()
@@ -377,10 +402,13 @@ def test_drag_a_part_onto_a_body_and_move_it_with_the_gizmo(server, browser):
     page.mouse.move(x, y, steps=5)
     page.mouse.up()
     page.get_by_test_id("tree-mount-driver").wait_for()
-    wait_checked(page)
-    assert page.get_by_test_id("error-panel").count() == 0
-    assert number(page, "total-mass") == pytest.approx(mass + 0.018, abs=1e-4)
     assert pose_mm(page) == pytest.approx([-20, 30, 70], abs=3)
+    # O driver recem solto ainda nao tem fios, e o projeto nao compila sem eles. A
+    # vista 3D continua valendo (corpos e juntas nao mudaram): da para mover a peca.
+    panel = page.get_by_test_id("error-panel")
+    panel.wait_for()
+    assert "pino obrigatório sem ligação: 'driver.VIN'" in panel.inner_text()
+    assert page.get_by_test_id("stale-badge").count() == 0
 
     # Gizmo: puxa a montagem selecionada pela seta do eixo x.
     page.wait_for_timeout(500)
@@ -399,8 +427,14 @@ def test_drag_a_part_onto_a_body_and_move_it_with_the_gizmo(server, browser):
     after = pose_mm(page)
     assert after[0] == pytest.approx(before[0] + 50, abs=8)
     assert after[1:] == pytest.approx(before[1:], abs=0.5)  # so o eixo x mudou
+    # Com a alimentacao ligada (vista eletrica) o projeto volta a compilar.
+    wire(page, "driver.VIN", "bateria.POS")
+    wire(page, "driver.GND", "bateria.NEG")
+    panel.wait_for(state="detached")
     wait_checked(page)
-    assert page.get_by_test_id("error-panel").count() == 0
+    assert number(page, "total-mass") == pytest.approx(mass + 0.018, abs=1e-4)
+    page.get_by_test_id("tree-mount-driver").click()
+    page.wait_for_timeout(500)
 
     # Um clique parado na seta do gizmo nao troca nem limpa a selecao.
     grab = on_screen(page, [after[0] / 1000 + 0.035, after[1] / 1000, 0.071])
@@ -448,7 +482,12 @@ def test_drag_a_part_onto_a_body_and_move_it_with_the_gizmo(server, browser):
     assert "driver_dianteiro" in label.inner_text() and "Drivers de motor" in label.inner_text()
     page.get_by_test_id("tree-mount-driver").click()
 
-    # Um passo de desfazer por gesto: volta a posicao, depois some a montagem.
+    # Um passo de desfazer por gesto: saem os dois fios, volta a posicao, depois
+    # some a montagem.
+    page.get_by_test_id("undo").click()
+    page.get_by_test_id("tree-wire-w14").wait_for(state="detached")
+    page.get_by_test_id("undo").click()
+    page.get_by_test_id("tree-wire-w13").wait_for(state="detached")
     page.get_by_test_id("undo").click()
     page.wait_for_function(
         "x => document.querySelector('[data-testid=field-pose-xyz-0]').value === x",

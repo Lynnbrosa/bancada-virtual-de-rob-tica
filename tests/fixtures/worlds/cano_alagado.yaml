@@ -1,0 +1,21 @@
+# Mundo ficticio de teste: cano horizontal com agua ate um terco do diametro.
+name: cano_alagado
+world:
+  type: pipe
+  inner_diameter: 300 mm
+  length: 4 m
+  end_caps: true
+  friction:
+    value: 0.4
+    unit: dimensionless
+    source:
+      note: "valor ficticio, escolhido para o teste"
+    confidence: estimado
+  water:
+    level: 100 mm
+    density:
+      value: 998
+      unit: kg/m^3
+      source:
+        note: "agua doce a 20 degC, valor de tabela arredondado; ficticio para o teste"
+      confidence: estimado

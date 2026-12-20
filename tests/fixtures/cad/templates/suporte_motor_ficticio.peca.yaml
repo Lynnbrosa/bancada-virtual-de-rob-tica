@@ -1,0 +1,226 @@
+# PECA FICTICIA, so para os testes dos modelos parametricos. Gerada por
+# bancada.cad.templates.motor_bracket a partir do motor ficticio de
+# tests/fixtures/cad/templates/parts (dump_peca). Nao edite a mao: o teste
+# test_generated_bracket_matches_the_fixture_file compara com o que o modelo gera.
+schema_version: 1
+name: suporte_motor
+material: teste.material-ficticio
+params:
+  espessura: 4 mm
+  comprimento_base: 30 mm
+  aba_lateral: 10 mm
+  margem_topo: 4 mm
+  folga_corpo: 1 mm
+  folga_abertura: 0.5 mm
+  d_corpo: 40 mm
+  d_circulo: 28 mm
+  d_furo_flange: 4.5 mm
+  d_furo_base: 3.4 mm
+  d_eixo: 8 mm
+  d_ressalto: 10 mm
+  ressalto_x: 5 mm
+  ressalto_y: 0 mm
+  d_abertura: d_ressalto + 2 * folga_abertura
+  d_miolo: 10 mm
+  largura: d_corpo + 2 * aba_lateral
+  y_topo: d_corpo / 2 + margem_topo
+  y_apoio: d_corpo / 2 + folga_corpo
+  y_fundo: y_apoio + espessura
+  x_furo_base: largura / 2 - aba_lateral / 2
+features:
+- id: perfil
+  op: esboco
+  plane: YZ
+  offset: 0 mm
+  entities:
+  - linha:
+      start:
+      - y_topo
+      - 0 mm
+      end:
+      - y_topo
+      - espessura
+  - linha:
+      start:
+      - y_topo
+      - espessura
+      end:
+      - -y_fundo
+      - espessura
+  - linha:
+      start:
+      - -y_fundo
+      - espessura
+      end:
+      - -y_fundo
+      - -comprimento_base
+  - linha:
+      start:
+      - -y_fundo
+      - -comprimento_base
+      end:
+      - -y_apoio
+      - -comprimento_base
+  - linha:
+      start:
+      - -y_apoio
+      - -comprimento_base
+      end:
+      - -y_apoio
+      - 0 mm
+  - linha:
+      start:
+      - -y_apoio
+      - 0 mm
+      end:
+      - y_topo
+      - 0 mm
+- id: corpo
+  op: extrudar
+  sketch: perfil
+  distance: largura / 2
+  reverse: false
+  symmetric: true
+- id: furos_flange
+  op: furo
+  'on':
+    face_de: corpo
+    direcao: +Z
+  at:
+  - 0 mm
+  - -(y_topo - y_fundo) / 2
+  pattern:
+    circular:
+      n: 4
+      d: d_circulo
+      start: 0 deg
+  kind: passante
+  d: d_furo_flange
+  head_angle: 90 deg
+- id: esb_lobulo
+  op: esboco
+  plane: XY
+  offset: -1 mm
+  entities:
+  - circulo:
+      d: d_abertura
+      center:
+      - ressalto_x
+      - ressalto_y
+      mode: somar
+- id: lobulo
+  op: extrudar
+  sketch: esb_lobulo
+  distance: espessura + 2 * 1 mm
+  reverse: false
+  symmetric: false
+- id: lobulos
+  op: padrao_circular
+  of: lobulo
+  n: 4
+  axis: Z
+  center:
+  - 0 mm
+  - 0 mm
+  - 0 mm
+  angle: 360 deg
+- id: esb_miolo
+  op: esboco
+  plane: XY
+  offset: -1 mm
+  entities:
+  - circulo:
+      d: d_miolo
+      center:
+      - 0 mm
+      - 0 mm
+      mode: somar
+- id: miolo
+  op: extrudar
+  sketch: esb_miolo
+  distance: espessura + 2 * 1 mm
+  reverse: false
+  symmetric: false
+- id: abertura
+  op: uniao
+  of:
+  - lobulos
+  - miolo
+- id: com_abertura
+  op: subtracao
+  target: furos_flange
+  tools:
+  - abertura
+- id: suporte
+  op: furo
+  'on':
+    face_de: com_abertura
+    direcao: -Y
+  at:
+  - -x_furo_base
+  - -espessura / 2
+  pattern:
+    linear:
+      n: 2
+      step:
+      - 2 * x_furo_base
+      - 0 mm
+  kind: passante
+  d: d_furo_base
+  head_angle: 90 deg
+mounts:
+- name: flange
+  type: circulo_de_furos
+  at:
+    xyz:
+    - 0.0
+    - 0.0
+    - 0.0
+    unit: mm
+    axis:
+    - 0.0
+    - 0.0
+    - -1.0
+    ref:
+    - 1.0
+    - 0.0
+    - 0.0
+    source:
+      note: cota de projeto do modelo paramétrico da bancada motor_bracket, gerado
+        para a peça teste.motor-ficticio-4-furos
+    confidence: estimado
+  count: 4
+  circle_diameter:
+    value: 28.0
+    unit: mm
+    source:
+      note: valor ficticio para os testes
+    confidence: estimado
+  hole: passante
+  thread: M4
+  hole_diameter:
+    value: 4.5
+    unit: mm
+    source:
+      note: ISO 273, série média, para M4
+    confidence: estimado
+- name: base
+  type: face
+  at:
+    xyz:
+    - 0.0
+    - -25.0
+    - -13.0
+    unit: mm
+    axis:
+    - 0.0
+    - -1.0
+    - 0.0
+    ref:
+    - 1.0
+    - 0.0
+    - 0.0
+    source:
+      note: cota de projeto do modelo paramétrico da bancada motor_bracket, gerado
+        para a peça teste.motor-ficticio-4-furos
+    confidence: estimado

@@ -1,0 +1,39 @@
+# PECA FICTICIA, so para os testes de dados sinteticos. Nao e uma peca real e nao
+# deve ser copiada para parts/. Resolucao e campo de visao foram escolhidos para o
+# teste (640 x 480, 60 graus na horizontal); sem fov_vertical, de proposito, para
+# exercitar a suposicao de pixel quadrado.
+id: teste.camera-sintetica
+category: camera
+manufacturer: Teste
+model: CAMERA-SINTETICA-1
+resolution_horizontal: 640
+resolution_vertical: 480
+frame_rate:
+  value: 30
+  unit: Hz
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+fov_horizontal:
+  value: 60
+  unit: deg
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 2
+  confidence: datasheet
+supply_voltage:
+  value: 5
+  unit: V
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+supply_current:
+  value: 0.2
+  unit: A
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+interface: ficticio

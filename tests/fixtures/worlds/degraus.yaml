@@ -1,0 +1,16 @@
+# Mundo ficticio de teste: escada reta de 4 degraus.
+name: escada
+world:
+  type: steps
+  height: 40 mm
+  depth: 250 mm
+  count: 4
+  width: 1 m
+  approach: 0.5 m
+  landing: 1 m
+  friction:
+    value: 0.8
+    unit: dimensionless
+    source:
+      note: "valor ficticio, escolhido para o teste"
+    confidence: estimado

@@ -39,13 +39,103 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
-      - run: uv sync --extra dev --extra e2e
+      - run: uv sync --extra dev --extra e2e --extra cad
       - run: uv run playwright install --with-deps chromium
-      - run: uv run pytest tests/test_e2e.py
+      - run: uv run pytest tests/test_e2e.py tests/test_e2e_6b.py tests/test_e2e_oficina.py -rs
         env:
           BANCADA_E2E: "1"
 
+  # Prova de instalacao do kernel de CAD (Fase 6B): build123d e CoACD em cada sistema
+  # e versao de Python. BANCADA_CAD_REQUIRED faz a falta do extra falhar em vez de pular.
+  cad:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.12", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --extra dev --extra cad
+      - run: uv run pytest tests/test_cad_install.py tests/test_cad_build.py tests/test_cad_cache.py tests/test_cad_export.py tests/test_cad_expr.py tests/test_cad_schema.py tests/test_cad_script.py tests/test_cad_part_model.py tests/test_cad_templates.py tests/test_solid_body.py tests/test_example_oficina.py tests/test_server_model.py -v -rs
+        env:
+          BANCADA_CAD_REQUIRED: "1"
+
+  # Renderizacao sem tela (Fase 7 e 9): cameras, dados sinteticos e imagens do manual.
+  # MUJOCO_GL e lido no import do mujoco; BANCADA_REQUIRE_RENDER faz o pulo virar falha,
+  # para o criterio nao passar em branco.
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libgles2 libosmesa6
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --extra dev
+      - run: uv run pytest tests/test_synthetic_geometry.py tests/test_synthetic_dataset.py tests/test_export_manual.py -v -rs
+        env:
+          MUJOCO_GL: egl
+          PYOPENGL_PLATFORM: egl
+          BANCADA_REQUIRE_RENDER: "1"
+
+  # Estrutura (Fase 8): elementos finitos contra a teoria de vigas. Sem o extra os
+  # testes pulam, entao o job instala o extra e confere que ele importa.
+  structure:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --extra dev --extra structure
+      - run: uv run python -c "import skfem, pytetwild"
+      - run: uv run pytest tests/test_structure_fem.py tests/test_structure_mesh.py tests/test_structure_verdict.py tests/test_structure_printed.py tests/test_structure_loads.py -v -rs
+
+  # Eletronica (Fase 8): divisor, filtro RC e ponte H no ngspice contra a formula.
+  # So em Linux: o ngspice vem do apt. Com BANCADA_NGSPICE_REQUIRED os testes falham
+  # em vez de pular, para um job verde provar alguma coisa.
+  circuit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y ngspice
+      - run: uv sync --extra dev
+      - run: ngspice --version
+      - run: uv run pytest tests/test_circuit_ngspice.py -v -rs
+        env:
+          BANCADA_NGSPICE_REQUIRED: "1"
+
   # O mesmo codigo de controle compilado para o ESP32-S3 (baixa a cadeia da Espressif).
+  # Esquema gerado abre no kicad-cli (Fase 8). KiCad e GPL: so chamado como programa.
+  # PPA estavel indicado em kicad.org/download/linux-distros.
+  kicad:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo add-apt-repository -y ppa:kicad/kicad-10.0-releases
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends kicad
+      - run: kicad-cli version
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --extra dev
+      - run: uv run pytest tests/test_circuit_kicad_sch.py -v -rs
+        env:
+          BANCADA_KICAD_REQUIRED: "1"
+
   esp32:
     runs-on: ubuntu-latest
     steps:

@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 import mujoco
 import numpy as np
 
+from bancada.physics.fluid import FluidModel, drag_overrides
 from bancada.power.battery import battery_model
 from bancada.power.bus import BusInputs, BusParams, solve_bus
 from bancada.power.motor import derive_motor_constants
@@ -129,6 +130,19 @@ def run(
     if any(node is None for node in nodes):
         notes.append("motor sem dados térmicos: aquecimento do enrolamento não simulado")
 
+    # Agua e vento do cenario: forcas calculadas em Python a cada passo
+    # (physics/fluid.py). Os geoms de volume do robo tem o nome do corpo.
+    fluid = FluidModel.from_scenario(
+        compiled.scenario,
+        model,
+        geom_names=[b.name for b in compiled.robot.bodies],
+        overrides=drag_overrides(compiled.robot),
+    )
+    notes.extend(fluid.notes)
+    if compiled.world is not None:
+        notes.extend(compiled.world.notes)
+    drag_limited = False
+
     root_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, compiled.root_body)
     normal = compiled.world_rotation @ np.array([0.0, 0.0, 1.0])
     out = {
@@ -180,6 +194,8 @@ def run(
 
         data.ctrl[act] = sol.torque_at_rest
         model.dof_damping[dofs] = sol.damping
+        if fluid.active:
+            drag_limited |= fluid.apply(model, data).drag_limited
         mujoco.mj_step(model, data)
 
         consumed += sol.battery_current * dt
@@ -197,7 +213,10 @@ def run(
         out["motor_speed"][k] = omega
         out["consumed_charge"][k] = consumed
         out["position"][k] = data.xpos[root_id]
-        out["uphill_velocity"][k] = float(data.qvel[0:3] @ compiled.uphill)
+        # Raiz livre: qvel[0:3] e a velocidade linear dela. Base fixa: a raiz nao
+        # anda, e qvel[0:3] seriam velocidades de junta.
+        if not compiled.fixed_base:
+            out["uphill_velocity"][k] = float(data.qvel[0:3] @ compiled.uphill)
         out["up_alignment"][k] = float(data.xmat[root_id].reshape(3, 3)[:, 2] @ normal)
         if observer is not None:
             observer(
@@ -221,6 +240,11 @@ def run(
             "driver_undervoltage": undervoltage,
             "driver_current_limited": current_limited,
             "battery_over_max_discharge": bool(over_discharge),
+            # Piso com modelo nao validado contra ensaio (areia, lama).
+            "world_approximate": compiled.world is not None and compiled.world.approximate,
+            # Arrasto explicito cortado para nao inverter a velocidade: resultado
+            # invalido, reduza o passo.
+            "fluid_drag_limited": drag_limited,
         },
         notes=notes,
         **out,

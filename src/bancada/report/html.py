@@ -424,8 +424,16 @@ def _sim_section(sim: SimCheck | None) -> str:
         "driver_undervoltage": "o driver desligou por subtensão",
         "driver_current_limited": "o driver limitou a corrente",
         "battery_over_max_discharge": "a bateria passou da corrente máxima de descarga",
+        "world_approximate": (
+            "o piso usa um modelo aproximado, não validado contra ensaio; trate tração e "
+            "consumo como estimativa"
+        ),
+        "fluid_drag_limited": (
+            "o arrasto do fluido foi limitado para a conta não divergir; o resultado não é "
+            "válido, reduza o passo da simulação"
+        ),
     }
-    notes = [f"Na simulação, {flags[k]}." for k, on in sim.flags.items() if on]
+    notes = [f"Na simulação, {flags.get(k, k)}." for k, on in sim.flags.items() if on]
     notes += [n[0].upper() + n[1:] + "." for n in sim.notes]
     if not sim.climbed:
         notes.insert(0, "Na simulação o robô não sobe a inclinação de trabalho.")

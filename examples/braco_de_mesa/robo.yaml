@@ -1,0 +1,83 @@
+# Braco robotico de mesa com 3 juntas acionadas: giro da coluna, ombro e cotovelo.
+# Pecas reais da biblioteca. Nao ha servo na biblioteca: cada junta usa o
+# motorredutor Pololu 37D (205 g), um substituto pesado (ver README.md).
+# Cotas e massas da estrutura sao escolhas de projeto; nada foi fabricado.
+# Poses no referencial do robo: x para a frente, z para cima, z = 0 no tampo.
+# Posicao de montagem (juntas em zero): braco na vertical, antebraco na
+# horizontal para a frente.
+schema_version: 2
+name: braco_de_mesa
+# A base e parafusada na mesa: a raiz fica presa ao mundo, sem junta livre.
+base: fixed
+bodies:
+  - name: base
+    geometry: {shape: box, size: [140 mm, 140 mm, 20 mm]}
+    pose: {xyz: [0 mm, 0 mm, 10 mm]}
+    mass: 300 g
+  # A junta fica na origem do corpo filho. Por isso cada elo e um cubo pequeno
+  # com a junta (o corpo que gira) e a barra soldada a ele (junta fixed), com o
+  # centro a meio comprimento.
+  # Coluna: gira em torno de z. Fica 1 mm acima da base (folga do rolamento).
+  - name: coluna
+    geometry: {shape: cylinder, radius: 25 mm, length: 60 mm}
+    pose: {xyz: [0 mm, 0 mm, 51 mm]}
+    mass: 80 g
+  # Cubos do ombro e do cotovelo: cilindro tem eixo em z; girar -90 graus em x
+  # leva o eixo para +y. Angulo positivo da junta abaixa a ponta do elo.
+  - name: ombro
+    geometry: {shape: cylinder, radius: 20 mm, length: 40 mm}
+    pose: {xyz: [0 mm, 0 mm, 110 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    mass: 30 g
+  - name: braco
+    geometry: {shape: box, size: [30 mm, 30 mm, 200 mm]}
+    pose: {xyz: [0 mm, 0 mm, 210 mm]}
+    mass: 60 g
+  - name: cotovelo
+    geometry: {shape: cylinder, radius: 18 mm, length: 40 mm}
+    pose: {xyz: [0 mm, 0 mm, 310 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    mass: 25 g
+  - name: antebraco
+    geometry: {shape: box, size: [200 mm, 25 mm, 25 mm]}
+    pose: {xyz: [100 mm, 0 mm, 310 mm]}
+    mass: 50 g
+  # Ponta: o ponto que a cinematica inversa leva ao alvo.
+  - name: ponta
+    geometry: {shape: sphere, radius: 8 mm}
+    pose: {xyz: [200 mm, 0 mm, 310 mm]}
+    mass: 5 g
+  # Carga na ponta: 100 g pendurados 35 mm abaixo dela. Nao ha garra na
+  # biblioteca; a carga entra como massa presa ao antebraco.
+  - name: carga
+    geometry: {shape: sphere, radius: 15 mm}
+    pose: {xyz: [200 mm, 0 mm, 275 mm]}
+    mass: 100 g
+joints:
+  - {name: giro, type: hinge, parent: base, child: coluna, axis: [0, 0, 1]}
+  - {name: junta_ombro, type: hinge, parent: coluna, child: ombro, axis: [0, 0, 1]}
+  - {name: braco_fixo, type: fixed, parent: ombro, child: braco}
+  - {name: junta_cotovelo, type: hinge, parent: braco, child: cotovelo, axis: [0, 0, 1]}
+  - {name: antebraco_fixo, type: fixed, parent: cotovelo, child: antebraco}
+  - {name: ponta_fixa, type: fixed, parent: antebraco, child: ponta}
+  - {name: carga_fixa, type: fixed, parent: antebraco, child: carga}
+mounts:
+  # Bateria e drivers na base. O motor de cada junta fica no corpo pai dela: o do
+  # cotovelo viaja na ponta do braco e pesa no ombro.
+  - {name: bateria, part: generico.lipo-3s-2200mah-30c, body: base, pose: {xyz: [-45 mm, 0 mm, 32 mm]}}
+  - {name: driver_a, part: pololu.dual-vnh5019-shield, body: base, pose: {xyz: [45 mm, 40 mm, 25 mm]}}
+  - {name: driver_b, part: pololu.dual-vnh5019-shield, body: base, pose: {xyz: [45 mm, -40 mm, 25 mm]}}
+  - {name: motor_giro, part: pololu.37d-12v-50-1-encoder, body: base, pose: {xyz: [0 mm, 0 mm, 10 mm]}, drives_joint: giro}
+  - {name: motor_ombro, part: pololu.37d-12v-50-1-encoder, body: coluna, pose: {xyz: [0 mm, -45 mm, 110 mm]}, drives_joint: junta_ombro}
+  - {name: motor_cotovelo, part: pololu.37d-12v-50-1-encoder, body: braco, pose: {xyz: [0 mm, -45 mm, 310 mm]}, drives_joint: junta_cotovelo}
+wires:
+  # Um motor por canal; os dois drivers na mesma bateria. O canal 2 do driver_b
+  # fica livre.
+  - {id: w1, a: driver_a.VIN, b: bateria.POS}
+  - {id: w2, a: driver_a.GND, b: bateria.NEG}
+  - {id: w3, a: driver_b.VIN, b: bateria.POS}
+  - {id: w4, a: driver_b.GND, b: bateria.NEG}
+  - {id: w5, a: motor_giro.M1, b: driver_a.M1A}
+  - {id: w6, a: motor_giro.M2, b: driver_a.M1B}
+  - {id: w7, a: motor_ombro.M1, b: driver_a.M2A}
+  - {id: w8, a: motor_ombro.M2, b: driver_a.M2B}
+  - {id: w9, a: motor_cotovelo.M1, b: driver_b.M1A}
+  - {id: w10, a: motor_cotovelo.M2, b: driver_b.M1B}

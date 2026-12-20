@@ -1,0 +1,14 @@
+# Mundo ficticio de teste: malha OBJ (uma rampa de 10% com um patamar) como chao.
+name: varredura
+world:
+  type: scan
+  file: varredura_ficticia.obj
+  file_unit: m
+  resolution: 50 mm
+  spawn_radius: 0.2 m
+  friction:
+    value: 0.7
+    unit: dimensionless
+    source:
+      note: "valor ficticio, escolhido para o teste"
+    confidence: estimado

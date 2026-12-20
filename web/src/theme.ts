@@ -6,12 +6,16 @@ import { useSyncExternalStore } from "react";
 export interface Theme {
   dark: boolean;
   sky: string;
-  ground: string;
   bounce: string;
-  grid: string;
-  gridMajor: string;
-  body: string;
-  bodyDark: string;
+  // Fundo da vista (o mesmo --view de styles.css) e o tapete de medida.
+  backdrop: string;
+  mat: string;
+  matLine: string;
+  matLine100: string;
+  matLineMeter: string;
+  matInk: string;
+  // Linhas de cota desenhadas na cena.
+  cota: string;
   edge: string;
   accent: string;
   markerRing: string;
@@ -21,12 +25,14 @@ export interface Theme {
 const LIGHT: Theme = {
   dark: false,
   sky: "#ffffff",
-  ground: "#eeeeec",
   bounce: "#b9bbbd",
-  grid: "#dcdddd",
-  gridMajor: "#bfc2c4",
-  body: "#d4d6d8",
-  bodyDark: "#6b7075",
+  backdrop: "#f3f3f1",
+  mat: "#e4e9e5",
+  matLine: "#cfd7d1",
+  matLine100: "#b4c0b8",
+  matLineMeter: "#8c9c93",
+  matInk: "#6c7c73",
+  cota: "#3a3f44",
   edge: "#565b60",
   accent: "#1b64be",
   markerRing: "#ffffff",
@@ -36,12 +42,14 @@ const LIGHT: Theme = {
 const DARK: Theme = {
   dark: true,
   sky: "#eceef0",
-  ground: "#232527",
   bounce: "#5a5f64",
-  grid: "#2e3033",
-  gridMajor: "#44484c",
-  body: "#8b9197",
-  bodyDark: "#4a4e53",
+  backdrop: "#17181a",
+  mat: "#1d2522",
+  matLine: "#28332f",
+  matLine100: "#34433d",
+  matLineMeter: "#4c6058",
+  matInk: "#84998f",
+  cota: "#c9ced3",
   edge: "#1b1c1e",
   accent: "#6aabf1",
   markerRing: "#141516",

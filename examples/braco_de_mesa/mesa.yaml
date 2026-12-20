@@ -1,0 +1,10 @@
+name: tampo de mesa
+world:
+  type: plane
+  friction:
+    value: 0.5
+    unit: dimensionless
+    source:
+      note: "chute para plastico sobre madeira; o braco e preso a mesa e so encosta no tampo se cair, entao o valor nao entra no resultado do exemplo"
+    confidence: estimado
+    tol_rel: 0.3

@@ -17,6 +17,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 
 from bancada.core.quantity import Confidence, Source, quantity_of
 from bancada.core.units import check_dimension
+from bancada.parts.geometry import EnvelopeShape, MountPoint, PartModel, Pin, unique_names
 
 Voltage = quantity_of("V")
 Current = quantity_of("A")
@@ -133,8 +134,16 @@ class PartBase(BaseModel):
     datasheet_url: str | None = None
     mass: Mass | None = None
     offers: list[Offer] = []
-    # Caminho relativo ao arquivo da peca (STEP, STL ou OBJ).
-    model_3d: str | None = None
+    # Fase 6B (parts/geometry.py). Modelo 3D do fabricante: link, licenca e, se a
+    # licenca deixar, o arquivo. O campo se chama model_3d porque `model` ja e o
+    # nome do modelo dado pelo fabricante.
+    model_3d: PartModel | None = None
+    # `frame` descreve em texto o referencial da peca: onde fica a origem e para
+    # onde apontam os eixos.
+    frame: str | None = None
+    envelope: list[EnvelopeShape] = []
+    mounts: list[MountPoint] = []
+    pins: list[Pin] = []
 
     @model_validator(mode="after")
     def _approval_is_signed(self) -> PartBase:
@@ -142,6 +151,14 @@ class PartBase(BaseModel):
             self.reviewed_by and self.reviewed_on
         ):
             raise ValueError("review_status=aprovado exige reviewed_by e reviewed_on")
+        return self
+
+    @model_validator(mode="after")
+    def _geometry_is_consistent(self) -> PartBase:
+        unique_names(self.mounts, "pontos de fixacao")
+        unique_names(self.pins, "pinos")
+        if (self.mounts or self.envelope) and not self.frame:
+            raise ValueError("pecas com envelope ou mounts precisam declarar frame")
         return self
 
 

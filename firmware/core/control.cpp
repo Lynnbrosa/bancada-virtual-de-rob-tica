@@ -67,6 +67,12 @@ void Firmware::handle_frame(Hal& hal, const FrameParser& frame) {
   } else if (frame.type == kMsgConfig) {
     Config config;
     if (decode_config(frame.payload, frame.length, &config)) init(config);
+  } else if (frame.type == kMsgTelemetrySelect) {
+    if ((frame.length != 1 && frame.length != 3) || frame.payload[0] > 1) return;
+    twin_telemetry_ = frame.payload[0] == 1;
+    // A placa sobe com telemetry_every = 0 (nenhum quadro). Com o divisor aqui o PC
+    // liga a telemetria sem ter que mandar a configuracao inteira.
+    if (frame.length == 3) config_.telemetry_every = get_u16(frame.payload + 1);
   }
 }
 
@@ -113,8 +119,31 @@ void Firmware::control_step(Hal& hal, uint32_t now) {
   last_tick_ = now;
   ++ticks_;
   if (config_.telemetry_every != 0 && ticks_ % config_.telemetry_every == 0) {
-    send_telemetry(hal, now, adc0);
+    // Sem espaco para o quadro do gemeo (mais de 7 motores), vai o da Fase 3.
+    if (!twin_telemetry_ || !send_twin_telemetry(hal, now, adc0)) send_telemetry(hal, now, adc0);
   }
+}
+
+bool Firmware::send_twin_telemetry(Hal& hal, uint32_t now, uint16_t adc0) {
+  int n = config_.motors;
+  int length = kTwinFixedBytes + kTwinBytesPerMotor * n;
+  if (length > kMaxPayload) return false;
+  uint8_t payload[kMaxPayload] = {};
+  put_u32(payload, now);
+  payload[4] = static_cast<uint8_t>(n);
+  // Esta HAL so tem encoder, PWM e o ADC do barramento. Corrente e IMU ficam sem o
+  // bit (e zeradas) ate existir sensor na HAL: nada e inventado aqui.
+  payload[5] = kTwinEncoder | kTwinDuty | kTwinBusAdcRaw;
+  // As contagens sao as do ultimo passo de controle (prev_counts_), lidas no
+  // mesmo instante `now` do quadro.
+  for (int i = 0; i < n; ++i) put_i32(payload + 6 + 4 * i, prev_counts_[i]);
+  for (int i = 0; i < n; ++i) put_f32(payload + 6 + 4 * n + 4 * i, duty_[i]);
+  put_f32(payload + 6 + 8 * n, static_cast<float>(adc0));
+  uint8_t frame[kMaxFrame];
+  int size = encode_frame(kMsgTwinTelemetry, payload, length, frame);
+  if (size <= 0) return false;
+  hal.comm_write(frame, size);
+  return true;
 }
 
 void Firmware::send_telemetry(Hal& hal, uint32_t now, uint16_t adc0) {

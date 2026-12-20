@@ -8,8 +8,8 @@
 // replicaria depois: Yjs no navegador e pycrdt no servidor, com cada entidade
 // virando um Y.Map dentro de um Y.Array e cada "set" virando uma escrita num
 // caminho. Aqui nao ha sincronizacao por rede; so o formato que a permite.
-// Ressalva: fios nao tem nome e sao enderecados pelo indice; a camada CRDT teria
-// que dar a eles um id estavel.
+// Corpos, juntas e montagens sao enderecados pelo nome; fios, pelo `id` (o campo
+// `name` de uma operacao sobre fio carrega o id).
 
 import type { Body, Doc, Joint, Mount, Robot, Wire } from "../types";
 
@@ -39,12 +39,11 @@ function listOf(robot: Robot, entity: ListEntity): Item[] {
   return ((robot[LIST_KEY[entity]] as unknown) ?? []) as Item[];
 }
 
+// Chave que endereca o item: o id no fio, o nome nos demais.
+const keyOf = (entity: ListEntity, item: Item): string => String(entity === "wire" ? item.id : item.name);
+
 function indexOf(robot: Robot, entity: ListEntity, name: string): number {
-  if (entity === "wire") {
-    const i = Number(name);
-    return Number.isInteger(i) && i >= 0 && i < listOf(robot, "wire").length ? i : -1;
-  }
-  return listOf(robot, entity).findIndex((item) => item.name === name);
+  return listOf(robot, entity).findIndex((item) => keyOf(entity, item) === name);
 }
 
 function getIn(target: unknown, path: Path): unknown {
@@ -98,7 +97,9 @@ function rename(robot: Robot, entity: "body" | "joint" | "mount", from: string, 
     );
   } else {
     next.mounts = (robot.mounts ?? []).map((m: Mount) => (m.name === from ? { ...m, name: to } : m));
+    // O fio continua o mesmo (mesmo id); so as pontas acompanham o nome novo.
     next.wires = (robot.wires ?? []).map((w: Wire) => ({
+      ...w,
       a: endpoint(w.a, from, to),
       b: endpoint(w.b, from, to),
     }));
@@ -156,11 +157,8 @@ export function invertOp(doc: Doc, op: Op): Op | null {
       }
       return { ...op, value: getIn(target, op.path) };
     }
-    case "add": {
-      const index = op.index ?? listOf(doc.robot, op.entity).length;
-      const name = op.entity === "wire" ? String(index) : String((op.value as Item).name);
-      return { op: "remove", entity: op.entity, name };
-    }
+    case "add":
+      return { op: "remove", entity: op.entity, name: keyOf(op.entity, op.value as Item) };
     case "remove": {
       const i = indexOf(doc.robot, op.entity, op.name);
       if (i < 0) return null;
@@ -205,15 +203,23 @@ export function uniqueName(taken: string[], base: string): string {
   return highest === 0 ? base : `${base}_${highest + 1}`;
 }
 
+// Proximo id livre no formato do servidor: w1, w2..., pulando os que ja existem.
+export function nextWireId(robot: Robot): string {
+  const taken = new Set((robot.wires ?? []).map((w) => w.id));
+  let n = 1;
+  while (taken.has(`w${n}`)) n += 1;
+  return `w${n}`;
+}
+
+export function addWireOp(robot: Robot, a: string, b: string): { op: Op; id: string } {
+  const id = nextWireId(robot);
+  return { id, op: { op: "add", entity: "wire", value: { id, a, b } } };
+}
+
 function wireRemovals(robot: Robot, mounts: string[]): Op[] {
-  // Do ultimo para o primeiro: remover por indice nao desloca os que faltam.
-  const ops: Op[] = [];
-  (robot.wires ?? []).forEach((w, i) => {
-    if (mounts.includes(w.a.split(".")[0]) || mounts.includes(w.b.split(".")[0])) {
-      ops.unshift({ op: "remove", entity: "wire", name: String(i) });
-    }
-  });
-  return ops;
+  return (robot.wires ?? [])
+    .filter((w) => mounts.includes(w.a.split(".")[0]) || mounts.includes(w.b.split(".")[0]))
+    .map((w) => ({ op: "remove", entity: "wire", name: w.id }));
 }
 
 export function removeMountOps(robot: Robot, name: string): Op[] {

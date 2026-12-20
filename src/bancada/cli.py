@@ -12,9 +12,12 @@ import sys
 from pathlib import Path
 
 from bancada import __version__
+from bancada.circuit.cli import add_parsers as add_circuit_parsers
 from bancada.copilot.cli import add_parsers as add_copilot_parsers
+from bancada.export.cli import add_parsers as add_export_parsers
 from bancada.ingest.cli import add_parsers as add_ingest_parsers
 from bancada.parts import ReviewStatus, load_library
+from bancada.twin.cli import add_parsers as add_twin_parsers
 
 
 def _parts_dir(arg: str | None) -> Path:
@@ -33,6 +36,41 @@ def cmd_parts_validate(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
+def cmd_parts_model(args: argparse.Namespace) -> int:
+    """Modelo 3D de uma peca: baixar (so com --fetch), medir contra o datasheet e
+    gerar o GLB. O arquivo baixado e o GLB ficam fora do repo, em models_dir()."""
+    from bancada.cad import part_model
+
+    report = load_library(_parts_dir(args.dir))
+    if args.part not in report.parts:
+        print(f"peça não encontrada: {args.part}", file=sys.stderr)
+        return 2
+    part = report.parts[args.part]
+    try:
+        if args.fetch:
+            step = part_model.fetch(part)
+            print(f"baixado e conferido: {step}")
+        elif args.step:
+            step = Path(args.step)
+        else:
+            step = part_model.local_path(part)
+        if not step.is_file():
+            print(
+                f"não há modelo em {step}. Rode com --fetch para baixar de "
+                f"{part.model_3d.source_url if part.model_3d else '(sem link)'} ou passe --step.",
+                file=sys.stderr,
+            )
+            return 2
+        measured = part_model.measure(step, part)
+        print(part_model.format_report(part, measured))
+        glb = Path(args.glb) if args.glb else part_model.local_path(part).with_suffix(".glb")
+        print(f"GLB: {part_model.write_glb(step, part, glb)}")
+    except part_model.PartModelError as exc:
+        print(f"erro: {exc}", file=sys.stderr)
+        return 2
+    return 0 if measured.ok else 1
+
+
 def cmd_parts_list(args: argparse.Namespace) -> int:
     root = _parts_dir(args.dir)
     report = load_library(root)
@@ -45,7 +83,7 @@ def cmd_incline(args: argparse.Namespace) -> int:
     # Importa aqui para que os comandos de pecas nao carreguem o MuJoCo.
     from bancada.analytic import max_incline
     from bancada.io import load_robot, load_scenario
-    from bancada.robot.compile import compile_robot
+    from bancada.robot.compile import CompileError, compile_robot
     from bancada.sim.incline import climb, max_incline_sim, vehicle_case
 
     report = load_library(_parts_dir(args.parts))
@@ -56,8 +94,15 @@ def cmd_incline(args: argparse.Namespace) -> int:
     robot = load_robot(robot_path)
     scenario = load_scenario(Path(args.scenario))
     base = robot_path.parent
-    compiled = compile_robot(robot, report.parts, scenario, base_dir=base)
-    case = vehicle_case(compiled)
+    compiled = compile_robot(
+        robot, report.parts, scenario, base_dir=base, scenario_dir=Path(args.scenario).parent
+    )
+    try:
+        case = vehicle_case(compiled)
+    except (ValueError, CompileError) as exc:
+        # Robo sem rodas (braco, quadrupede): o calculo de inclinacao e de veiculo.
+        print(f"inclinacao maxima nao se aplica a este robo: {exc}", file=sys.stderr)
+        return 1
     analytic = max_incline(case)
     deg = math.degrees
 
@@ -116,6 +161,7 @@ def cmd_incline(args: argparse.Namespace) -> int:
 def cmd_verdict(args: argparse.Namespace) -> int:
     from bancada.io import load_mission, load_robot, load_scenario
     from bancada.report import render
+    from bancada.robot.compile import CompileError
     from bancada.verdict import assess
     from bancada.verdict.crosscheck import simulate_nominal
     from bancada.verdict.schema import Status
@@ -153,8 +199,13 @@ def cmd_verdict(args: argparse.Namespace) -> int:
     sim = None
     if not args.no_sim:
         print("conferindo o ponto nominal na simulacao...")
-        sim = simulate_nominal(robot, report.parts, scenario, mission, base_dir=base)
-        for row in sim.rows:
+        try:
+            sim = simulate_nominal(robot, report.parts, scenario, mission, base_dir=base)
+        except (ValueError, CompileError) as exc:
+            # Conferencia contra a simulacao so existe para veiculo em plano ou rampa.
+            print(f"  sem conferencia na simulacao: {exc}")
+            sim = None
+        for row in sim.rows if sim is not None else []:
             print(
                 f"  {row.label:22s} analitico {row.analytic:8.3f}  simulado {row.simulated:8.3f} "
                 f"{row.unit}  ({row.difference:+.1%})"
@@ -346,8 +397,23 @@ def build_parser() -> argparse.ArgumentParser:
     list_.add_argument("dir", nargs="?")
     list_.set_defaults(func=cmd_parts_list)
 
+    model = parts_sub.add_parser(
+        "model", help="modelo 3D de uma peca: baixar, medir contra o datasheet e gerar GLB"
+    )
+    model.add_argument("part", help="id da peca")
+    model.add_argument("--step", help="arquivo STEP local")
+    model.add_argument(
+        "--fetch", action="store_true", help="baixa o modelo do link registrado na peca"
+    )
+    model.add_argument("--glb", help="onde gravar o GLB (padrao: pasta local de modelos)")
+    model.add_argument("--dir", help="pasta da biblioteca")
+    model.set_defaults(func=cmd_parts_model)
+
     add_ingest_parsers(sub, parts_sub)
     add_copilot_parsers(sub)
+    add_circuit_parsers(sub)
+    add_twin_parsers(sub)
+    add_export_parsers(sub)
 
     serve = sub.add_parser("serve", help="interface web local (so em 127.0.0.1)")
     serve.add_argument("--port", type=int, default=8000)

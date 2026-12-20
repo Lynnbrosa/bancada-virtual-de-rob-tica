@@ -1,0 +1,36 @@
+# PECA FICTICIA, so para os testes de estrutura (tests/test_structure_*.py).
+# Nao e um material real e nao deve ser copiada para parts/. Os numeros foram
+# escolhidos redondos, com ordem de grandeza de um plastico rigido, para as
+# contas analiticas dos testes ficarem faceis de conferir a mao.
+id: teste.material-estrutural-ficticio
+category: material
+manufacturer: Teste
+model: MATERIAL-ESTRUTURAL-FICTICIO-1
+density:
+  value: 1000
+  unit: kg/m^3
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+youngs_modulus:
+  value: 2
+  unit: GPa
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+yield_strength:
+  value: 40
+  unit: MPa
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet
+poisson_ratio:
+  value: 0.3
+  unit: dimensionless
+  source:
+    url: https://example.com/ficticio.pdf
+    page: 1
+  confidence: datasheet

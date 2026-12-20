@@ -94,3 +94,180 @@ offers:
     currency: USD
     url: https://www.pololu.com/product/4753
     checked_on: 2026-12-18
+
+# ---- Fase 6B: corpo, pontos de fixacao e pinos ----
+# As posicoes marcadas como `medido` foram medidas no STEP do fabricante
+# (37d-gearmotor-50-70-encoder.step, dentro do ZIP abaixo) em 2026-12-19, lendo as
+# faces cilindricas e planas do solido. Nao sao medicoes da peca fisica.
+frame: >-
+  Origem no centro da face da caixa de reducao (a face com os seis furos M3).
+  +Z sai da face, no sentido do eixo de saida. O eixo de saida fica deslocado
+  7 mm do centro, no sentido -Y. Um dos furos M3 fica em +X.
+model_3d:
+  source_url: https://www.pololu.com/file/0J1868/37d-gearmotor-3d-models.zip
+  source_member: 37d-gearmotor-50-70-encoder.step
+  license: nao_declarada
+  redistributable: false
+  sha256: a4baf9f61a7d4f461324d9b853996a0adde648408862630e3a6b047d8a29c455
+  file_unit: mm
+  placement:
+    xyz: [19.93, 0, 19.92]
+    unit: mm
+    axis: [0, 0, 1]
+    ref: [1, 0, 0]
+    source: {note: "origem e eixos da peca medidos no STEP do fabricante: eixo do corpo em x=19,93 y=0; face da caixa em z=19,92"}
+    confidence: medido
+envelope:
+  - shape: cylinder
+    name: corpo
+    diameter:
+      value: 37
+      unit: mm
+      source: {url: "https://www.pololu.com/product/4753", note: "37D x 70L mm; no STEP a caixa mede 36,8 mm"}
+      confidence: datasheet
+    length:
+      value: 70
+      unit: mm
+      source: {url: "https://www.pololu.com/product/4753", note: "da face da caixa ate o fundo da tampa do encoder; no STEP: 70,1 mm"}
+      confidence: datasheet
+    at:
+      xyz: [0, 0, -70]
+      unit: mm
+      source: {url: "https://www.pololu.com/product/4753", note: "o corpo fica atras da face da caixa"}
+      confidence: datasheet
+  - shape: cylinder
+    name: ressalto
+    diameter:
+      value: 12
+      unit: mm
+      source: {note: "medido no STEP do fabricante: raio 6,0 mm"}
+      confidence: medido
+    length:
+      value: 6.5
+      unit: mm
+      source: {note: "medido no STEP do fabricante: de z=19,92 a z=26,43"}
+      confidence: medido
+    at:
+      xyz: [0, -7, 0]
+      unit: mm
+      source: {note: "medido no STEP do fabricante: eixo de saida em y=-7,0 em relacao ao centro"}
+      confidence: medido
+  - shape: cylinder
+    name: eixo
+    diameter:
+      value: 6
+      unit: mm
+      source: {url: "https://www.pololu.com/product/4753", note: "eixo D de 6 mm"}
+      confidence: datasheet
+    length:
+      value: 15.5
+      unit: mm
+      source: {note: "medido no STEP do fabricante: do topo do ressalto (z=26,43) a ponta (z=41,93); a pagina do produto arredonda para 16 mm"}
+      confidence: medido
+    flat:
+      value: 5.4
+      unit: mm
+      source: {note: "medido no STEP do fabricante: face do chanfro a 2,4 mm do centro do eixo de 6 mm"}
+      confidence: medido
+    flat_length:
+      value: 12
+      unit: mm
+      source: {note: "medido no STEP do fabricante: o chanfro ocupa os ultimos 12 mm do eixo"}
+      confidence: medido
+    at:
+      xyz: [0, -7, 6.5]
+      unit: mm
+      ref: [0, 1, 0]
+      source: {note: "medido no STEP do fabricante; o chanfro fica do lado +Y do eixo"}
+      confidence: medido
+mounts:
+  - name: eixo
+    type: eixo_d
+    at:
+      xyz: [0, -7, 6.5]
+      unit: mm
+      axis: [0, 0, 1]
+      ref: [0, 1, 0]
+      source: {note: "medido no STEP do fabricante: topo do ressalto, eixo em y=-7,0; chanfro do lado +Y"}
+      confidence: medido
+    diameter:
+      value: 6
+      unit: mm
+      source: {url: "https://www.pololu.com/product/4753", note: "eixo D de 6 mm"}
+      confidence: datasheet
+    flat:
+      value: 5.4
+      unit: mm
+      source: {note: "medido no STEP do fabricante"}
+      confidence: medido
+    length:
+      value: 15.5
+      unit: mm
+      source: {note: "medido no STEP do fabricante; o chanfro ocupa os ultimos 12 mm"}
+      confidence: medido
+    flat_length:
+      value: 12
+      unit: mm
+      source: {note: "medido no STEP do fabricante: o chanfro ocupa os ultimos 12 mm do eixo"}
+      confidence: medido
+  - name: flange
+    type: circulo_de_furos
+    at:
+      xyz: [0, 0, 0]
+      unit: mm
+      axis: [0, 0, 1]
+      ref: [1, 0, 0]
+      source: {note: "medido no STEP do fabricante: seis furos a 15,5 mm do centro, um deles em +X"}
+      confidence: medido
+    count: 6
+    circle_diameter:
+      value: 31
+      unit: mm
+      source: {url: "https://www.pololu.com/product/4753", note: "furos vizinhos a 15,5 mm num hexagono regular; no hexagono o lado e igual ao raio, logo diametro 31 mm. O STEP confirma: furos a 15,5 mm do centro"}
+      confidence: datasheet
+    hole: roscado
+    thread: M3
+    max_depth:
+      value: 3
+      unit: mm
+      source: {url: "https://www.pololu.com/product/4753", note: "o parafuso nao deve entrar mais de 3 mm"}
+      confidence: datasheet
+pins:
+  # Cabo de seis fios. Cores e faixas conforme a pagina do produto; nao reconferidas
+  # contra a peca fisica.
+  - name: M1
+    terminal: power
+    role: motor
+    direction: passivo
+    required: true
+    voltage_min: {value: -12, unit: V, source: {url: "https://www.pololu.com/product/4753", note: "fio vermelho; motor de 12 V nominais, nos dois sentidos"}, confidence: datasheet}
+    voltage_max: {value: 12, unit: V, source: {url: "https://www.pololu.com/product/4753", note: "fio vermelho; motor de 12 V nominais"}, confidence: datasheet}
+  - name: M2
+    terminal: power
+    role: motor
+    direction: passivo
+    required: true
+    voltage_min: {value: -12, unit: V, source: {url: "https://www.pololu.com/product/4753", note: "fio preto; motor de 12 V nominais, nos dois sentidos"}, confidence: datasheet}
+    voltage_max: {value: 12, unit: V, source: {url: "https://www.pololu.com/product/4753", note: "fio preto; motor de 12 V nominais"}, confidence: datasheet}
+  - name: ENC_GND
+    terminal: encoder
+    role: terra
+    direction: passivo
+  - name: ENC_VCC
+    terminal: encoder
+    role: alimentacao
+    direction: entrada
+    voltage_min: {value: 3.5, unit: V, source: {url: "https://www.pololu.com/product/4753", note: "fio azul; alimentacao do encoder de 3,5 a 20 V"}, confidence: datasheet}
+    voltage_max: {value: 20, unit: V, source: {url: "https://www.pololu.com/product/4753", note: "fio azul; alimentacao do encoder de 3,5 a 20 V"}, confidence: datasheet}
+  - name: ENC_A
+    terminal: encoder
+    role: encoder
+    direction: saida
+    voltage_min: {value: 0, unit: V, source: {url: "https://www.pololu.com/product/4753", note: "fio amarelo; saida digital de 0 V ate a tensao do encoder"}, confidence: datasheet}
+    voltage_max: {value: 20, unit: V, source: {url: "https://www.pololu.com/product/4753", note: "fio amarelo; no maximo a tensao de alimentacao do encoder"}, confidence: datasheet}
+  - name: ENC_B
+    terminal: encoder
+    role: encoder
+    direction: saida
+    voltage_min: {value: 0, unit: V, source: {url: "https://www.pololu.com/product/4753", note: "fio branco; saida digital de 0 V ate a tensao do encoder"}, confidence: datasheet}
+    voltage_max: {value: 20, unit: V, source: {url: "https://www.pololu.com/product/4753", note: "fio branco; no maximo a tensao de alimentacao do encoder"}, confidence: datasheet}

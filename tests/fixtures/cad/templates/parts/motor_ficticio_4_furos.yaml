@@ -1,0 +1,123 @@
+# PECA FICTICIA, so para os testes dos modelos parametricos (tests/test_cad_templates.py).
+# Nao e uma peca real e nao deve ser copiada para parts/. As cotas foram escolhidas
+# para serem diferentes das do motor 37D em tudo que os modelos leem: 4 furos M4 em
+# vez de 6 M3, primeiro furo em +Y, eixo deslocado para +Y (na direcao de um furo),
+# eixo de 8 mm. As URLs sao example.com de proposito.
+id: teste.motor-ficticio-4-furos
+category: dc_gearmotor
+manufacturer: Teste
+model: MOTOR-FICTICIO-4-FUROS
+review_status: nao_revisado
+nominal_voltage:
+  value: 12
+  unit: V
+  source: {url: "https://example.com/motor.pdf", page: 1}
+  confidence: datasheet
+no_load_speed:
+  value: 100
+  unit: rpm
+  source: {url: "https://example.com/motor.pdf", page: 2}
+  confidence: datasheet
+  tol_rel: 0.1
+no_load_current:
+  value: 200
+  unit: mA
+  source: {url: "https://example.com/motor.pdf", page: 2}
+  confidence: datasheet
+stall_torque:
+  value: 10
+  unit: kgf*cm
+  source: {url: "https://example.com/motor.pdf", page: 2}
+  confidence: datasheet
+stall_current:
+  value: 5
+  unit: A
+  source: {url: "https://example.com/motor.pdf", page: 2}
+  confidence: datasheet
+gear_ratio:
+  value: 50
+  unit: dimensionless
+  source: {url: "https://example.com/motor.pdf", page: 1}
+  confidence: datasheet
+encoder_counts_per_rev:
+  value: 48
+  unit: dimensionless
+  source: {url: "https://example.com/motor.pdf", page: 1}
+  confidence: datasheet
+  tol_rel: 0
+mass:
+  value: 100
+  unit: g
+  source: {note: "pesado em balanca de cozinha, resolucao 1 g (exemplo de teste)"}
+  confidence: medido
+offers:
+  - supplier: Loja Teste
+    price: 50.0
+    currency: BRL
+    checked_on: 2026-12-18
+rotor_inertia:
+  value: 0.001
+  unit: kg*m^2
+  source: {note: "valor ficticio para os testes"}
+  confidence: estimado
+frame: >-
+  Peca ficticia. Origem no centro da face com os quatro furos. +Z sai da face,
+  no sentido do eixo de saida. O eixo fica deslocado 5 mm do centro, no sentido
+  +Y. Um dos furos fica em +Y.
+envelope:
+  - shape: cylinder
+    name: corpo
+    diameter: {value: 40, unit: mm, source: {note: "valor ficticio para os testes"}, confidence: estimado}
+    length: {value: 50, unit: mm, source: {note: "valor ficticio para os testes"}, confidence: estimado}
+    at:
+      xyz: [0, 0, -50]
+      unit: mm
+      source: {note: "valor ficticio para os testes"}
+      confidence: estimado
+  - shape: cylinder
+    name: ressalto
+    diameter: {value: 10, unit: mm, source: {note: "valor ficticio para os testes"}, confidence: estimado}
+    length: {value: 3, unit: mm, source: {note: "valor ficticio para os testes"}, confidence: estimado}
+    at:
+      xyz: [0, 5, 0]
+      unit: mm
+      source: {note: "valor ficticio para os testes"}
+      confidence: estimado
+  - shape: cylinder
+    name: eixo
+    diameter: {value: 8, unit: mm, source: {note: "valor ficticio para os testes"}, confidence: estimado}
+    length: {value: 20, unit: mm, source: {note: "valor ficticio para os testes"}, confidence: estimado}
+    flat: {value: 7, unit: mm, source: {note: "valor ficticio para os testes"}, confidence: estimado}
+    at:
+      xyz: [0, 5, 3]
+      unit: mm
+      ref: [1, 0, 0]
+      source: {note: "valor ficticio para os testes"}
+      confidence: estimado
+mounts:
+  - name: eixo
+    type: eixo_d
+    at:
+      xyz: [0, 5, 3]
+      unit: mm
+      axis: [0, 0, 1]
+      ref: [1, 0, 0]
+      source: {note: "valor ficticio para os testes"}
+      confidence: estimado
+    diameter: {value: 8, unit: mm, source: {note: "valor ficticio para os testes"}, confidence: estimado}
+    flat: {value: 7, unit: mm, source: {note: "valor ficticio para os testes"}, confidence: estimado}
+    length: {value: 20, unit: mm, source: {note: "valor ficticio para os testes"}, confidence: estimado}
+  - name: flange
+    type: circulo_de_furos
+    at:
+      xyz: [0, 0, 0]
+      unit: mm
+      axis: [0, 0, 1]
+      ref: [0, 1, 0]
+      source: {note: "valor ficticio para os testes"}
+      confidence: estimado
+    count: 4
+    circle_diameter: {value: 28, unit: mm, source: {note: "valor ficticio para os testes"}, confidence: estimado}
+    hole: roscado
+    thread: M4
+    max_depth: {value: 5, unit: mm, source: {note: "valor ficticio para os testes"}, confidence: estimado}

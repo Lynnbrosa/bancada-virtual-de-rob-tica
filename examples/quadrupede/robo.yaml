@@ -1,0 +1,165 @@
+# Quadrupede pequeno: 4 pernas com 2 juntas cada (quadril e joelho), 8 motores.
+# Pecas reais da biblioteca. Nao ha servo na biblioteca: cada junta usa o
+# motorredutor Pololu 37D (205 g), um substituto pesado (ver README.md).
+# Cotas e massas da estrutura sao escolhas de projeto; nada foi fabricado.
+# Poses no referencial do robo: x para a frente, z para cima, z = 0 no chao.
+# Posicao de montagem (juntas em zero): em pe, agachado. Coxa e canela tem
+# 100 mm e ficam a 30 graus da vertical, com o pe embaixo do quadril: joelhos
+# das pernas dianteiras para a frente, das traseiras para tras. A altura do
+# quadril e 15 + 2 * 100 * cos(30 graus) = 188,205 mm.
+# Pernas: de = dianteira esquerda, dd = dianteira direita, te e td = traseiras.
+schema_version: 2
+name: quadrupede
+bodies:
+  - name: tronco
+    geometry: {shape: box, size: [260 mm, 120 mm, 40 mm]}
+    pose: {xyz: [0 mm, 0 mm, 188.205 mm]}
+    mass: 350 g
+  # A junta fica na origem do corpo filho. Por isso cada elo e um cubo pequeno
+  # com a junta (cilindro com o eixo em +y: giro de -90 graus em x) e a barra
+  # soldada a ele (junta fixed), com o centro a meio comprimento. O comprimento
+  # da barra e o x dela; o giro em y (pitch) aponta esse x para o proximo elo.
+  - name: quadril_de
+    geometry: {shape: cylinder, radius: 15 mm, length: 30 mm}
+    pose: {xyz: [100 mm, 80 mm, 188.205 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    mass: 20 g
+  - name: coxa_de
+    geometry: {shape: box, size: [100 mm, 20 mm, 20 mm]}
+    pose: {xyz: [125 mm, 80 mm, 144.904 mm], rpy: [0 deg, 60 deg, 0 deg]}
+    mass: 30 g
+  - name: joelho_de
+    geometry: {shape: cylinder, radius: 12 mm, length: 30 mm}
+    pose: {xyz: [150 mm, 80 mm, 101.603 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    mass: 15 g
+  - name: canela_de
+    geometry: {shape: box, size: [100 mm, 16 mm, 16 mm]}
+    pose: {xyz: [125 mm, 80 mm, 58.301 mm], rpy: [0 deg, 120 deg, 0 deg]}
+    mass: 25 g
+  - name: pe_de
+    geometry: {shape: sphere, radius: 15 mm}
+    pose: {xyz: [100 mm, 80 mm, 15 mm]}
+    mass: 10 g
+  - name: quadril_dd
+    geometry: {shape: cylinder, radius: 15 mm, length: 30 mm}
+    pose: {xyz: [100 mm, -80 mm, 188.205 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    mass: 20 g
+  - name: coxa_dd
+    geometry: {shape: box, size: [100 mm, 20 mm, 20 mm]}
+    pose: {xyz: [125 mm, -80 mm, 144.904 mm], rpy: [0 deg, 60 deg, 0 deg]}
+    mass: 30 g
+  - name: joelho_dd
+    geometry: {shape: cylinder, radius: 12 mm, length: 30 mm}
+    pose: {xyz: [150 mm, -80 mm, 101.603 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    mass: 15 g
+  - name: canela_dd
+    geometry: {shape: box, size: [100 mm, 16 mm, 16 mm]}
+    pose: {xyz: [125 mm, -80 mm, 58.301 mm], rpy: [0 deg, 120 deg, 0 deg]}
+    mass: 25 g
+  - name: pe_dd
+    geometry: {shape: sphere, radius: 15 mm}
+    pose: {xyz: [100 mm, -80 mm, 15 mm]}
+    mass: 10 g
+  - name: quadril_te
+    geometry: {shape: cylinder, radius: 15 mm, length: 30 mm}
+    pose: {xyz: [-100 mm, 80 mm, 188.205 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    mass: 20 g
+  - name: coxa_te
+    geometry: {shape: box, size: [100 mm, 20 mm, 20 mm]}
+    pose: {xyz: [-125 mm, 80 mm, 144.904 mm], rpy: [0 deg, 120 deg, 0 deg]}
+    mass: 30 g
+  - name: joelho_te
+    geometry: {shape: cylinder, radius: 12 mm, length: 30 mm}
+    pose: {xyz: [-150 mm, 80 mm, 101.603 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    mass: 15 g
+  - name: canela_te
+    geometry: {shape: box, size: [100 mm, 16 mm, 16 mm]}
+    pose: {xyz: [-125 mm, 80 mm, 58.301 mm], rpy: [0 deg, 60 deg, 0 deg]}
+    mass: 25 g
+  - name: pe_te
+    geometry: {shape: sphere, radius: 15 mm}
+    pose: {xyz: [-100 mm, 80 mm, 15 mm]}
+    mass: 10 g
+  - name: quadril_td
+    geometry: {shape: cylinder, radius: 15 mm, length: 30 mm}
+    pose: {xyz: [-100 mm, -80 mm, 188.205 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    mass: 20 g
+  - name: coxa_td
+    geometry: {shape: box, size: [100 mm, 20 mm, 20 mm]}
+    pose: {xyz: [-125 mm, -80 mm, 144.904 mm], rpy: [0 deg, 120 deg, 0 deg]}
+    mass: 30 g
+  - name: joelho_td
+    geometry: {shape: cylinder, radius: 12 mm, length: 30 mm}
+    pose: {xyz: [-150 mm, -80 mm, 101.603 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    mass: 15 g
+  - name: canela_td
+    geometry: {shape: box, size: [100 mm, 16 mm, 16 mm]}
+    pose: {xyz: [-125 mm, -80 mm, 58.301 mm], rpy: [0 deg, 60 deg, 0 deg]}
+    mass: 25 g
+  - name: pe_td
+    geometry: {shape: sphere, radius: 15 mm}
+    pose: {xyz: [-100 mm, -80 mm, 15 mm]}
+    mass: 10 g
+joints:
+  - {name: junta_quadril_de, type: hinge, parent: tronco, child: quadril_de, axis: [0, 0, 1]}
+  - {name: coxa_de_fixa, type: fixed, parent: quadril_de, child: coxa_de}
+  - {name: junta_joelho_de, type: hinge, parent: coxa_de, child: joelho_de, axis: [0, 0, 1]}
+  - {name: canela_de_fixa, type: fixed, parent: joelho_de, child: canela_de}
+  - {name: pe_de_fixo, type: fixed, parent: canela_de, child: pe_de}
+  - {name: junta_quadril_dd, type: hinge, parent: tronco, child: quadril_dd, axis: [0, 0, 1]}
+  - {name: coxa_dd_fixa, type: fixed, parent: quadril_dd, child: coxa_dd}
+  - {name: junta_joelho_dd, type: hinge, parent: coxa_dd, child: joelho_dd, axis: [0, 0, 1]}
+  - {name: canela_dd_fixa, type: fixed, parent: joelho_dd, child: canela_dd}
+  - {name: pe_dd_fixo, type: fixed, parent: canela_dd, child: pe_dd}
+  - {name: junta_quadril_te, type: hinge, parent: tronco, child: quadril_te, axis: [0, 0, 1]}
+  - {name: coxa_te_fixa, type: fixed, parent: quadril_te, child: coxa_te}
+  - {name: junta_joelho_te, type: hinge, parent: coxa_te, child: joelho_te, axis: [0, 0, 1]}
+  - {name: canela_te_fixa, type: fixed, parent: joelho_te, child: canela_te}
+  - {name: pe_te_fixo, type: fixed, parent: canela_te, child: pe_te}
+  - {name: junta_quadril_td, type: hinge, parent: tronco, child: quadril_td, axis: [0, 0, 1]}
+  - {name: coxa_td_fixa, type: fixed, parent: quadril_td, child: coxa_td}
+  - {name: junta_joelho_td, type: hinge, parent: coxa_td, child: joelho_td, axis: [0, 0, 1]}
+  - {name: canela_td_fixa, type: fixed, parent: joelho_td, child: canela_td}
+  - {name: pe_td_fixo, type: fixed, parent: canela_td, child: pe_td}
+mounts:
+  # Bateria e os quatro drivers no tronco. O motor do quadril fica no tronco; o do
+  # joelho viaja na ponta da coxa.
+  - {name: bateria, part: generico.lipo-3s-2200mah-30c, body: tronco, pose: {xyz: [0 mm, 0 mm, 188.205 mm]}}
+  - {name: driver_de, part: pololu.dual-vnh5019-shield, body: tronco, pose: {xyz: [60 mm, 32 mm, 213.205 mm]}}
+  - {name: driver_dd, part: pololu.dual-vnh5019-shield, body: tronco, pose: {xyz: [60 mm, -32 mm, 213.205 mm]}}
+  - {name: driver_te, part: pololu.dual-vnh5019-shield, body: tronco, pose: {xyz: [-60 mm, 32 mm, 213.205 mm]}}
+  - {name: driver_td, part: pololu.dual-vnh5019-shield, body: tronco, pose: {xyz: [-60 mm, -32 mm, 213.205 mm]}}
+  - {name: motor_quadril_de, part: pololu.37d-12v-50-1-encoder, body: tronco, pose: {xyz: [100 mm, 40 mm, 188.205 mm]}, drives_joint: junta_quadril_de}
+  - {name: motor_joelho_de, part: pololu.37d-12v-50-1-encoder, body: coxa_de, pose: {xyz: [150 mm, 40 mm, 101.603 mm]}, drives_joint: junta_joelho_de}
+  - {name: motor_quadril_dd, part: pololu.37d-12v-50-1-encoder, body: tronco, pose: {xyz: [100 mm, -40 mm, 188.205 mm]}, drives_joint: junta_quadril_dd}
+  - {name: motor_joelho_dd, part: pololu.37d-12v-50-1-encoder, body: coxa_dd, pose: {xyz: [150 mm, -40 mm, 101.603 mm]}, drives_joint: junta_joelho_dd}
+  - {name: motor_quadril_te, part: pololu.37d-12v-50-1-encoder, body: tronco, pose: {xyz: [-100 mm, 40 mm, 188.205 mm]}, drives_joint: junta_quadril_te}
+  - {name: motor_joelho_te, part: pololu.37d-12v-50-1-encoder, body: coxa_te, pose: {xyz: [-150 mm, 40 mm, 101.603 mm]}, drives_joint: junta_joelho_te}
+  - {name: motor_quadril_td, part: pololu.37d-12v-50-1-encoder, body: tronco, pose: {xyz: [-100 mm, -40 mm, 188.205 mm]}, drives_joint: junta_quadril_td}
+  - {name: motor_joelho_td, part: pololu.37d-12v-50-1-encoder, body: coxa_td, pose: {xyz: [-150 mm, -40 mm, 101.603 mm]}, drives_joint: junta_joelho_td}
+wires:
+  # Um driver de dois canais por perna (canal 1 quadril, canal 2 joelho); os quatro
+  # drivers na mesma bateria.
+  - {id: w1, a: driver_de.VIN, b: bateria.POS}
+  - {id: w2, a: driver_de.GND, b: bateria.NEG}
+  - {id: w3, a: driver_dd.VIN, b: bateria.POS}
+  - {id: w4, a: driver_dd.GND, b: bateria.NEG}
+  - {id: w5, a: driver_te.VIN, b: bateria.POS}
+  - {id: w6, a: driver_te.GND, b: bateria.NEG}
+  - {id: w7, a: driver_td.VIN, b: bateria.POS}
+  - {id: w8, a: driver_td.GND, b: bateria.NEG}
+  - {id: w9, a: motor_quadril_de.M1, b: driver_de.M1A}
+  - {id: w10, a: motor_quadril_de.M2, b: driver_de.M1B}
+  - {id: w11, a: motor_joelho_de.M1, b: driver_de.M2A}
+  - {id: w12, a: motor_joelho_de.M2, b: driver_de.M2B}
+  - {id: w13, a: motor_quadril_dd.M1, b: driver_dd.M1A}
+  - {id: w14, a: motor_quadril_dd.M2, b: driver_dd.M1B}
+  - {id: w15, a: motor_joelho_dd.M1, b: driver_dd.M2A}
+  - {id: w16, a: motor_joelho_dd.M2, b: driver_dd.M2B}
+  - {id: w17, a: motor_quadril_te.M1, b: driver_te.M1A}
+  - {id: w18, a: motor_quadril_te.M2, b: driver_te.M1B}
+  - {id: w19, a: motor_joelho_te.M1, b: driver_te.M2A}
+  - {id: w20, a: motor_joelho_te.M2, b: driver_te.M2B}
+  - {id: w21, a: motor_quadril_td.M1, b: driver_td.M1A}
+  - {id: w22, a: motor_quadril_td.M2, b: driver_td.M1B}
+  - {id: w23, a: motor_joelho_td.M1, b: driver_td.M2A}
+  - {id: w24, a: motor_joelho_td.M2, b: driver_td.M2B}
