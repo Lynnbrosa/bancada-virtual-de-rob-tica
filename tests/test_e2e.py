@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 import pytest
 
 ROOT = Path(__file__).parent.parent
-DIST = ROOT / "web" / "dist"
+DIST = Path(os.environ.get("BANCADA_WEB_DIST", ROOT / "web" / "dist"))
 SHOTS = ROOT / "web" / "screenshots"
 MOTOR = "pololu.37d-12v-50-1-encoder"
 DRIVER = "pololu.dual-vnh5019-shield"

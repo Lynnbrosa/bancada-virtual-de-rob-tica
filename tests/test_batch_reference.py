@@ -30,6 +30,7 @@ import dataclasses
 import os
 import time
 
+import mujoco
 import numpy as np
 import pytest
 
@@ -166,6 +167,34 @@ def test_gpu_batch_matches_the_cpu_reference_on_a_ramp_climb():
 
 
 @pytest.mark.parametrize("engine", ["mujoco", "warp"])
+def test_descent_with_the_load_driving_the_motors_matches_the_reference(engine):
+    """A perda da caixa com a carga empurrando (power/bus.py) mexe no amortecimento e no
+    atrito seco das juntas a cada passo: o lote tem que levar os dois para a fisica.
+    Com o comando contra o giro no fim, passa pelas duas formas."""
+    if engine == "warp":
+        needs_gpu()
+    scenario = vehicle.ramp(1.5, "-15 deg")
+
+    def duty(t):
+        return 0.5 if t < 1.5 else -0.05
+
+    c = compile_robot(vehicle.robot("12 kg"), vehicle.library(), scenario)
+    ref = run(c, lambda t, w: np.full(4, duty(t)), 3.0)
+    sim = batch.BatchSim(c, batch.WorldParams.nominal(c, 2), engine=engine)
+    trace = batch.run_batch(sim, lambda t, s: np.full((2, 4), duty(t)), 3.0)
+    assert not trace.notes
+    assert (ref.motor_current * ref.motor_speed < 0).mean() > 0.5
+    errors = series_error(ref, trace, 0)
+    errors["distance"] = distance_error(ref, trace, 0, c.uphill)
+    print("descida, lote x referencia:", errors)
+    if engine == "mujoco":
+        assert max(errors[name] for name in SERIES) < NATIVE_TOL, errors
+    else:
+        assert max(errors[name] for name in SERIES) < 1e-3, errors
+        assert errors["distance"] < GPU_DISTANCE_TOL, errors
+
+
+@pytest.mark.parametrize("engine", ["mujoco", "warp"])
 def test_per_world_parameters_match_one_reference_run_per_world(engine):
     """Parametros por mundo: cada mundo do lote confere com a referencia rodada
     com as mesmas pecas e o mesmo cenario sorteados."""
@@ -289,3 +318,18 @@ def test_throughput_is_measured_and_reported():
     if gpu is None:
         pytest.skip("vazão em GPU não medida: sem MuJoCo Warp ou sem GPU CUDA")
     assert gpu > 10 * serial
+
+
+def test_root_up_axis_against_known_rotations_and_mujoco():
+    # Giro de 90 graus em x leva z para -y; em y leva z para +x; em z nao mexe em z.
+    c = np.sqrt(0.5)
+    quats = np.array([[1.0, 0, 0, 0], [c, c, 0, 0], [c, 0, c, 0], [c, 0, 0, c]])
+    expected = np.array([[0.0, 0, 1], [0, -1, 0], [1, 0, 0], [0, 0, 1]])
+    np.testing.assert_allclose(batch._root_up_axis(quats), expected, atol=1e-12)
+    rng = np.random.default_rng(0)
+    quats = rng.standard_normal((50, 4))
+    quats /= np.linalg.norm(quats, axis=1, keepdims=True)
+    matrix = np.zeros(9)
+    for quat, up in zip(quats, batch._root_up_axis(quats), strict=True):
+        mujoco.mju_quat2Mat(matrix, quat)
+        np.testing.assert_allclose(up, matrix.reshape(3, 3)[:, 2], atol=1e-12)

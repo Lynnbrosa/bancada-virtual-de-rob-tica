@@ -111,6 +111,7 @@ def reference_step(p: batch.WorldParams, w: int, duty, omega, consumed, energy, 
         "em_torque": sol.em_torque,
         "torque_at_rest": sol.torque_at_rest,
         "damping": sol.damping,
+        "gear_friction": sol.gear_friction,
         "consumed": consumed + sol.battery_current * DT,
         "energy": energy + voc * sol.battery_current * DT,
         "temperature": new_temperature,
@@ -128,7 +129,7 @@ def reference_all(p, duty, omega, state):
     return {k: np.array([row[k] for row in rows]) for k in rows[0]}
 
 
-def assert_matches(expected, state, torque, damping, rtol, atol):
+def assert_matches(expected, state, torque, damping, gear, rtol, atol):
     got = {
         "bus_voltage": state.bus_voltage,
         "battery_current": state.battery_current,
@@ -139,6 +140,7 @@ def assert_matches(expected, state, torque, damping, rtol, atol):
         "temperature": state.temperature,
         "torque_at_rest": torque,
         "damping": damping,
+        "gear_friction": gear,
     }
     for name, value in got.items():
         np.testing.assert_allclose(value, expected[name], rtol=rtol, atol=atol, err_msg=name)
@@ -155,6 +157,9 @@ def test_the_random_cases_cover_every_regime():
         share = np.mean((flags & bit) != 0)
         assert 0.05 < share < 0.95, f"regime {bit} em {share:.0%} dos mundos"
     assert np.mean(flags == 0) > 0.05  # e ha mundos em regime linear
+    # Carga empurrando o motor, e driver na zona morta (ponte ligada sem corrente).
+    assert 0.05 < np.mean(expected["gear_friction"] > 0) < 0.95
+    assert np.mean((expected["motor_current"] == 0) & (p.driver_voltage_drop > 0)) > 0.01
 
 
 def test_numpy_batch_matches_the_scalar_reference():
@@ -162,8 +167,8 @@ def test_numpy_batch_matches_the_scalar_reference():
     p = random_worlds(1)
     duty, omega, state = random_inputs(2)
     expected = reference_all(p, duty, omega, state)
-    torque, damping = batch.electrical_step(p, state, duty, omega, DT)
-    assert_matches(expected, state, torque, damping, rtol=1e-12, atol=1e-12)
+    torque, damping, gear = batch.electrical_step(p, state, duty, omega, DT)
+    assert_matches(expected, state, torque, damping, gear, rtol=1e-12, atol=1e-12)
 
 
 def test_solve_bus_batch_matches_solve_bus_with_bridges_off():
@@ -172,7 +177,7 @@ def test_solve_bus_batch_matches_solve_bus_with_bridges_off():
     rng = np.random.default_rng(5)
     enabled = rng.random(duty.shape) < 0.7
     voc = rng.uniform(9.0, 12.6, N_WORLDS)
-    v_bus, current, clamped = batch.solve_bus_batch(
+    v_bus, current, clamped, _ = batch.solve_bus_batch(
         p, p.motor_resistance, voc, duty, omega, enabled
     )
     for w in range(N_WORLDS):
@@ -200,11 +205,12 @@ def test_warp_kernel_matches_the_scalar_reference():
     p = random_worlds(1)
     duty, omega, state = random_inputs(2)
     expected = reference_all(p, duty, omega, state)
-    torque, damping = batch.electrical_step_warp(p, state, duty, omega, DT, device="cpu")
-    f32 = {"torque_at_rest": torque, "damping": damping}
+    torque, damping, gear = batch.electrical_step_warp(p, state, duty, omega, DT, device="cpu")
+    f32 = {"torque_at_rest": torque, "damping": damping, "gear_friction": gear}
     for name, value in f32.items():
         np.testing.assert_allclose(value, expected[name], rtol=1e-6, atol=1e-7, err_msg=name)
-    assert_matches(expected, state, expected["torque_at_rest"], expected["damping"], 1e-12, 1e-12)
+    exact = [expected[name] for name in f32]
+    assert_matches(expected, state, *exact, 1e-12, 1e-12)
 
 
 def test_many_steps_stay_together():

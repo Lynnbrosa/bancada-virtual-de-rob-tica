@@ -18,13 +18,16 @@ O que e calculado, por geom de cada corpo movel:
    e aproximado para cilindro parcialmente submerso (prisma de CYLINDER_SIDES
    lados de mesma area; ver _cylinder_triangles).
 2. Arrasto quadratico: F = -1/2 * rho * Cd * A * |v_rel| * v_rel, com
-   v_rel = velocidade do ponto do corpo menos a do fluido (White, "Fluid
-   Mechanics", 7a ed., eq. 7.62). A e a area projetada na direcao do
-   escoamento, calculada da geometria, ou a area de referencia informada.
+   v_rel = velocidade do ponto do corpo menos a do fluido (equacao do arrasto;
+   NASA Glenn, "The Drag Equation",
+   www1.grc.nasa.gov/beginners-guide-to-aeronautics/drag-equation). A e a area
+   projetada na direcao do escoamento, calculada da geometria, ou a area de
+   referencia informada.
 3. Arrasto linear opcional (so na agua, quando o cenario informa a viscosidade):
-   lei de Stokes, F = -6 * pi * mu * r * v_rel (Stokes, 1851; White, eq. 7.64),
-   com r = raio da esfera de mesmo volume. Exata so para esfera com numero de
-   Reynolds bem menor que 1.
+   lei de Stokes, F = -6 * pi * mu * r * v_rel (Stokes, 1851), com r = raio da
+   esfera de mesmo volume. E o mesmo que Cd = 24 / Re com area pi r^2, a forma
+   dada em Morrison, "Data Correlation for Drag Coefficient for Sphere", 2013,
+   p. 1. Exata so para esfera com numero de Reynolds bem menor que 1.
 
 O que NAO e modelado, e vale como limite de qualquer resultado com fluido:
 - massa adicionada: a aceleracao de um corpo na agua sai maior que a real (para
@@ -54,14 +57,24 @@ from bancada.scenario.schema import Scenario, Water, WaterFluid, Wind, WindFluid
 from bancada.scenario.worlds import OBJECT_BODY_PREFIX
 
 # Coeficiente de arrasto por forma, usado quando nem o corpo nem o cenario
-# informam outro. Valores de tabela para escoamento turbulento subcritico
-# (Reynolds de 1e4 a 1e5), com a area projetada como referencia:
-# - esfera: 0,47 (Hoerner, "Fluid-Dynamic Drag", 1965, cap. 3; White, tab. 7.3);
-# - caixa: 1,05, o valor do cubo com uma face de frente para o escoamento
-#   (Hoerner, cap. 3; White, tab. 7.3 da 1,07). Usado em qualquer orientacao;
-# - cilindro: 1,2, o valor do cilindro longo em escoamento transversal (White,
-#   tab. 7.2). Cilindro curto tem menos (0,64 para comprimento igual ao
-#   diametro), entao o padrao superestima o arrasto de uma roda.
+# informam outro. Valores medidos em escoamento subcritico, com a area projetada
+# como referencia. Lidos em 2026-12-24 nestas paginas:
+#   [H] Hoerner, "Fluid-Dynamic Drag", p. 3-17, tabela de corpos com Reynolds de
+#       1e4 a 1e6, na reproducao do MIT OpenCourseWare (o livro nao foi aberto):
+#       ocw.mit.edu/courses/16-01-unified-engineering-i-ii-iii-iv-fall-2005-spring-2006/
+#       82ead7bc6972d5853b81a6686156f474_f10drag_sp.pdf
+#   [G] Gowen e Perkins, NACA TN 2960, 1953:
+#       ntrs.nasa.gov/api/citations/19930084018/downloads/19930084018.pdf
+# - esfera: 0,47 [H]. A correlacao de Morrison (2013) sobre os dados de
+#   Schlichting da de 0,39 a 0,43 entre Re 1e4 e 1e5, entao 0,47 fica de 10% a 20%
+#   acima dela (tests/test_world_fluid.py). Acima de Re 2e5 o arrasto despenca
+#   (crise do arrasto) e este valor nao vale;
+# - caixa: 1,05 [H], um cubo ensaiado apoiado no piso do tunel de vento. A mesma
+#   tabela traz outro cubo, em outra orientacao, com 0,80. Usado aqui em qualquer
+#   orientacao e proporcao;
+# - cilindro: 1,2 [G, p. 7], cilindro longo em escoamento transversal, abaixo de
+#   Re 2e5. [H] da 1,17. Cilindro curto tem menos ([G], p. 9 e fig. 8), entao o
+#   padrao superestima o arrasto de uma roda; quanto, nao foi conferido.
 # Sao estimativas de forma, nao medidas do corpo: quem precisa do numero certo
 # informa o Cd do corpo (DragSpec ou drag_coefficient do objeto).
 # Malha nao tem constante: sem Cd informado, from_scenario recusa.

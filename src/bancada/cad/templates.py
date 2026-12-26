@@ -70,9 +70,9 @@ MM_PER_M = 1000.0
 
 # Furo passante para parafuso metrico, em mm: serie media da ISO 273 (diametro do
 # furo de passagem por rosca). A linha M3 -> 3,4 mm e a mesma citada em
-# bancada.robot.fit (MAX_CIRCLE_MISMATCH). As outras linhas foram escritas de
-# memoria da norma e NAO foram conferidas contra o texto dela: confira antes de
-# usar uma rosca diferente de M3.
+# bancada.robot.fit (MAX_CIRCLE_MISMATCH). As nove linhas foram conferidas em
+# 2026-12-24 na tabela da secao 2 da IS 1821:1987, que e identica a ISO 273:1979:
+# law.resource.org/pub/in/bis/S01/is.1821.1987.pdf (pagina 6 do PDF).
 CLEARANCE_HOLE_MM: dict[str, float] = {
     "M2": 2.4,
     "M2.5": 2.9,
@@ -91,18 +91,27 @@ CLEARANCE_HOLE_MM: dict[str, float] = {
 #   profundidade do canal = (1 - ORING_SQUEEZE) * d2
 #   largura do canal      = ORING_WIDTH_FACTOR * d2
 #
-# Fonte: Parker O-Ring Handbook (ORD 5700), projeto de vedacao estatica de face: a
-# tabela da 25% de compressao nominal da secao e canal de 1,3 a 1,5 vezes a secao.
-# Os dois numeros foram escritos de MEMORIA e NAO foram conferidos contra o texto do
-# manual; confira contra a tabela do fabricante do anel antes de fabricar.
+# Fonte: Parker O-Ring Handbook, ORD 5700, Design Chart 4-3 (canal de vedacao de
+# face), p. 4-18, lido em 2026-12-24 em
+# mfc.arizona.edu/sites/default/files/2022-02/parker_o-ring_handbook.pdf (pagina 98
+# do PDF). O manual nao da fatores: da profundidade e largura por secao de anel. Os
+# dois fatores abaixo sao simplificacao da bancada sobre essa tabela:
+# - compressao: a tabela da de 19% a 32% (secao de 1,78 mm) e de 20% a 30% (2,62 e
+#   3,53 mm). 25% fica dentro da faixa de profundidade de todas as secoes;
+# - largura: 1,35 so cai dentro da faixa "liquidos" para 2,62 e 5,33 mm. Para
+#   1,78 mm a tabela pede mais (1,44 a 1,53; vacuo e gases, 1,20 a 1,27) e para as
+#   outras um pouco menos (ate 1,345 em 3,53 mm). Em todas fica entre o minimo de
+#   gases e o maximo de liquidos. Anel fino com liquido que incha a borracha: use a
+#   largura da tabela, pelo parametro fator_largura.
+# tests/test_cad_templates.py confere os fatores contra a tabela, secao por secao.
 ORING_SQUEEZE = 0.25
 ORING_WIDTH_FACTOR = 1.35
 # Raio interno minimo do canal nos cantos, em multiplos da secao, para o anel nao
-# dobrar. Tambem de memoria do mesmo manual e nao conferido.
+# dobrar: no minimo 3, idealmente 6 (mesmo manual, secao 4.3, p. 4-3).
 ORING_CORNER_FACTOR = 3.0
 # Ocupacao maxima do canal pelo anel (area da secao do anel sobre a area da secao do
-# canal). Acima disso nao sobra espaco para o anel se deformar nem dilatar. Valor
-# usual de projeto, de memoria e nao conferido.
+# canal). Acima disso nao sobra espaco para o anel se deformar nem dilatar. O manual
+# pede de 60% a 85%, com 75% de ideal (secao 3.7, p. 3-9).
 ORING_MAX_FILL = 0.85
 
 # Volume de intersecao, em mm^3, abaixo do qual duas pecas sao consideradas sem
@@ -1276,7 +1285,7 @@ def sealed_box(
 
     "Estanque" e INTENCAO DE PROJETO. A bancada gera o canal por uma regra de
     compressao documentada (ORING_SQUEEZE, ORING_WIDTH_FACTOR, ORING_CORNER_FACTOR:
-    Parker O-Ring Handbook, escritos de memoria e nao conferidos contra o texto) e
+    simplificacao da tabela do Parker O-Ring Handbook, ver as constantes) e
     NAO prova estanqueidade: nao ha teste de vedacao, nem modelo do acabamento da
     superficie, da rigidez da tampa entre parafusos ou da porosidade da peca
     impressa.
@@ -1317,8 +1326,8 @@ def sealed_box(
         "y_parafuso": "int_y / 2 + aba - zona_parafuso / 2",
     }
     rule = (
-        "regra de canal de o-ring para vedação estática de face (Parker O-Ring Handbook, "
-        "ORD 5700); escrita de memória, não conferida contra o texto"
+        "simplificação da bancada sobre o Parker O-Ring Handbook, ORD 5700, vedação de face "
+        "(tabela 4-3, p. 4-18; cantos, p. 4-3)"
     )
     params: dict[str, str] = {
         **shared,
@@ -1451,9 +1460,10 @@ def sealed_box(
     center_r = mm("raio_canal_int") + width_mm / 2
     center_len = rounded_rectangle_perimeter(center_x, center_y, center_r)
     not_proven = (
-        "Estanqueidade é intenção de projeto: a bancada não testa vedação. O canal segue uma "
-        "regra de compressão escrita de memória do Parker O-Ring Handbook, não conferida contra "
-        "o texto."
+        "Estanqueidade é intenção de projeto: a bancada não testa vedação. O canal usa fatores "
+        "fixos tirados da tabela 4-3 do Parker O-Ring Handbook (p. 4-18), que dá profundidade e "
+        "largura por seção de anel. Para anel de 1,78 mm com líquido a tabela pede canal mais "
+        "largo, de 1,44 a 1,53 vezes a seção: confira a linha do seu anel antes de fabricar."
     )
     body_notes = (
         not_proven,

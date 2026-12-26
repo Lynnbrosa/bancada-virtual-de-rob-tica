@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
 import numpy as np
@@ -101,12 +102,15 @@ def sample_worlds(
     seed: int,
     *,
     timestep: float = 0.001,
+    base_dir: Path | None = None,
+    scenario_dir: Path | None = None,
 ) -> list[Compiled]:
     """`n_worlds` robos compilados, cada um com pecas, atrito e massa sorteados.
 
     Lognormal de mediana 1 em cada parametro, sigma = ln(1 + tol) / 2 (ver
     verdict/sampling.py). A massa de todos os corpos da estrutura leva um fator
     comum, com STRUCTURE_MASS_TOLERANCE. A mesma semente da os mesmos mundos.
+    `base_dir` e a pasta do robo e `scenario_dir` a do cenario (arquivos relativos).
     """
     params = sampling.parameters(robot, library, scenario)
     factors = sampling.draw(params, n_worlds, seed)
@@ -124,7 +128,16 @@ def sample_worlds(
             for b in robot.bodies
         ]
         robot_w = robot.model_copy(update={"bodies": bodies})
-        worlds.append(compile_robot(robot_w, lib_w, scen_w, timestep=timestep))
+        worlds.append(
+            compile_robot(
+                robot_w,
+                lib_w,
+                scen_w,
+                base_dir=base_dir,
+                timestep=timestep,
+                scenario_dir=scenario_dir,
+            )
+        )
     return worlds
 
 

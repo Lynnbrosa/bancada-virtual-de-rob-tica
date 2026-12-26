@@ -29,9 +29,10 @@ da placa e a da face de baixo da base do suporte.
 
 A bateria vai presa embaixo da placa, entre os motores, encostada nela. E uma
 escolha de projeto com um motivo: com a placa acima dos motores, a bateria em
-cima levaria o centro de massa 3 mm acima do do robo_4_rodas e mudaria os
+cima levaria o centro de massa ainda mais para cima e mudaria mais os
 vereditos que dependem dele (tombamento, tracao por eixo). Embaixo, o centro de
-massa fica 0,55 mm (1,2%) acima do original e os vereditos a menos de 1%
+massa fica 3,8 mm acima do original, porque a placa e mais alta que a caixa:
+tombamento e patinagem mudam ate 4%, os outros vereditos menos de 1%
 (tests/test_example_oficina.py). Por isso o berco de bateria (battery_holder, uma
 bandeja aberta em cima) nao e usado aqui.
 

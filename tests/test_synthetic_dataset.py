@@ -245,7 +245,7 @@ def test_randomization_respects_the_declared_ranges(dataset):
     assert np.ptp(np.array(positions)[:, 0]) > 0.05
 
 
-def test_same_seed_gives_identical_bytes_and_other_seed_differs(dataset, tmp_path):
+def test_same_seed_gives_identical_labels_and_other_seed_differs(dataset, tmp_path):
     root, _, model, objects = dataset
     spec = camera_spec(camera_part())
     generate_dataset(model, "camera", objects, tmp_path / "igual", config(), camera_source=spec)
@@ -258,10 +258,25 @@ def test_same_seed_gives_identical_bytes_and_other_seed_differs(dataset, tmp_pat
         tree_bytes(tmp_path / "outro"),
     )
     assert first.keys() == same.keys()
-    assert first["annotations.json"] == same["annotations.json"]
-    # Na mesma maquina a renderizacao tambem repete: imagens, mascaras e
-    # profundidade saem iguais byte a byte.
-    assert first == same, sorted(k for k in first if first[k] != same.get(k))
+    # Tudo o que e rotulo repete byte a byte: anotacoes, mascaras e profundidade.
+    labels = [k for k in first if not k.startswith("images/")]
+    assert {k.split("/")[0] for k in labels} == {
+        "annotations.json",
+        "masks_instance",
+        "masks_class",
+        "depth",
+    }
+    assert [k for k in labels if first[k] != same[k]] == []
+    # A imagem RGB nao: com antisserrilhado e sombra o driver de video arredonda alguns
+    # pixels para o nivel vizinho de uma execucao para outra (ver learn/synthetic.py).
+    # O limite de 1 nivel e o medido. O de pixels e empirico e folgado: o maximo visto
+    # foi 3 por imagem; 30 e 0,01% dos 307200.
+    for name in (k for k in first if k.startswith("images/")):
+        a = read_png(root / name).astype(int)
+        b = read_png(tmp_path / "igual" / name).astype(int)
+        difference = np.abs(a - b)
+        assert difference.max() <= 1, name
+        assert (difference > 0).any(axis=-1).sum() <= 30, name
     assert first["annotations.json"] != other["annotations.json"]
     assert first["images/000000.png"] != other["images/000000.png"]
 

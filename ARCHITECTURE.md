@@ -196,7 +196,7 @@ A cada passo de física `dt` (ponto de partida 1 ms, parâmetro do cenário):
 
 1. Ler as velocidades das juntas acionadas.
 2. Se for tique do firmware (frequência de loop configurada, múltiplo inteiro de `dt`): entregar leituras de sensor com ruído, atraso e quantização; receber PWM.
-3. Resolver o barramento num sistema só, sem atraso de um passo: tensão em aberto da bateria pela carga, menos a queda na resistência interna pela corrente total (ciclo de trabalho vezes a corrente de cada motor, mais o consumo fixo); em cada motor, tensão aplicada menos força contraeletromotriz menos queda do driver, dividida pela resistência, com o limite de corrente do driver. Para motores idênticos sem saturação o sistema é linear e tem solução fechada; com limite de corrente, resolve por casos.
+3. Resolver o barramento num sistema só, sem atraso de um passo: tensão em aberto da bateria pela carga, menos a queda na resistência interna pela corrente total (ciclo de trabalho vezes a corrente de cada motor, mais o consumo fixo); em cada motor, tensão aplicada menos força contraeletromotriz menos queda do driver, dividida pela resistência, com o limite de corrente do driver. O balanço de corrente em função da tensão do barramento é contínuo e estritamente crescente, então tem uma raiz só, achada também com limite de corrente e regeneração (prova no cabeçalho de `power/bus.py`). A queda do driver se opõe à corrente: enquanto a tensão que sobra é menor que ela, a corrente é zero (zona morta). Quando a carga empurra o motor, a peça não informa o rendimento da caixa nesse sentido; o modelo usa o mesmo do sentido direto, uma hipótese que falta medir num ensaio de descida.
 4. Brownout: se o barramento cai abaixo do mínimo do regulador ou do microcontrolador pelo tempo de retenção da peça, o controlador reinicia e os PWMs vão a zero.
 5. Torque do motor = constante de torque vezes corrente, menos perdas da redução. Aplicar e avançar a física.
 6. Integrar carga consumida e o térmico (rede RC de primeira ordem por motor, driver e bateria, perdas por efeito Joule). O térmico pode rodar a cada N passos.
@@ -442,9 +442,9 @@ Os outros 13: inclinação máxima, velocidade com carga, patinagem, tombamento,
 
 ### O que os vereditos do robô exemplo dizem
 
-Com a missão de exemplo (rampa de 15°, 500 g de carga, valores a trocar pelos seus), os 13 testes passam. O que vale registrar:
+Com a missão de exemplo (rampa de 15°, 500 g de carga, valores a trocar pelos seus), os 12 testes avaliados passam e 5 saem sem veredito. O que vale registrar:
 
-- **A menor folga é o custo** (+24% sobre um orçamento de exemplo de 400 USD), seguida do peso e da subtensão do driver no pior caso.
+- **O custo sai sem veredito** desde 2026-12-24: a bateria do exemplo não tem preço, e a soma sem ela não prova que o robô cabe no orçamento. A menor folga passou a ser o peso (+44%).
 - **Inclinação máxima e patinagem dependem só do atrito estimado.** O atrito explica toda a incerteza dos dois testes. É o mesmo recado da Fase 1, agora com número: a faixa de 90% da inclinação máxima vai de +47% a +104% de margem só por causa dele.
 - **O robô está superdimensionado em potência.** O motor trabalha a 7% do torque contínuo recomendado e o driver a 2% da corrente contínua. Há espaço para motor e driver menores e mais baratos, mas a biblioteca ainda não tem alternativas para a bancada sugerir.
 
@@ -606,7 +606,8 @@ Estado: construída, aguardando sua revisão. O critério da seção 13 passa em
 
 - **Servidor** (`server/`, FastAPI): não tem física própria. Valida o documento, compila, simula numa thread e transmite. Um teste compara os quadros transmitidos com uma simulação direta.
 - **Página** (`web/`, Vite, React, TypeScript, three.js por react-three-fiber): edita o documento do robô, manda para o servidor e desenha o que volta. Nenhuma conta física no navegador. Gráficos em SVG próprio, sem biblioteca.
-- **Gerador** (`design/wheeled.py`): de poucas cotas para o robô completo. É o "novo robô de rodas" do editor e o espaço de busca da Fase 6.
+- **Primeira tela** (`Start.tsx`): exemplos desenhados em 3D, criar pelo formulário ou importar. Com um robô aberto, a barra de etapas (Montagem, Ligações, Simulação, Veredito) mostra o estado de cada uma. Testes em `tests/test_e2e_percurso.py`.
+- **Gerador** (`design/wheeled.py`): de poucas cotas para o robô completo, com o eixo de cada motor na linha da roda. É o "novo robô de rodas" do editor e o espaço de busca da Fase 6.
 
 ### API
 
@@ -616,6 +617,9 @@ Estado: construída, aguardando sua revisão. O critério da seção 13 passa em
 | `POST /api/import`, `/api/export` | texto YAML ou JSON para documento e de volta |
 | `POST /api/template/wheeled` | robô a partir das cotas |
 | `POST /api/check` | valida e devolve a cena 3D, a lista de materiais e os motores |
+| `POST /api/scene` | o mesmo, sem decompor a colisão; só para desenhar (miniaturas da primeira tela) |
+| `GET /api/compiling` | peça e estágio que o servidor está compilando agora |
+| `GET /api/projects/{nome}/files` | nomes dos arquivos do projeto e os cenários que ele tem |
 | `POST /api/verdict`, `/api/report` | os mesmos vereditos e o mesmo relatório HTML da linha de comando |
 | `WS /api/simulate` | `start` com a cena, `frame` a 60 por segundo simulado (poses, tensão, correntes, velocidades, temperatura), `end` com resumo, avisos e notas |
 
@@ -948,8 +952,8 @@ O que saiu diferente do desenho acima vale mais que o desenho; os nomes abaixo s
 
 - `robot/solid.py`: corpo sólido com massa e inércia do sólido exato; colisão pelo fecho convexo, ou por decomposição convexa (CoACD) quando o fecho enche menos de 90% do volume. Cache por documento e material: o Monte Carlo e o servidor recompilam o mesmo robô muitas vezes.
 - `cad/templates.py`: suporte do 37D, cubo para eixo D, roda, placa de chassi, berço de bateria e caixa com canal de o-ring. O eixo do 37D tem chanfro só nos últimos 12 mm (`flat_length`); cubo e roda abrem a boca do furo redonda no trecho junto ao ressalto.
-- `examples/robo_4_rodas_oficina`: chassi como placa da oficina, mesmas massas; inclinação e vereditos iguais aos do `robo_4_rodas` dentro de 1%. `robo_completo.yaml` traz suportes e cubos; a primeira compilação leva minutos (decomposição convexa) e os vereditos não foram rodados nele.
-- Material `generico.pla`: densidade e módulo típicos, `estimado`, `nao_revisado`. Com massa explícita no corpo, a densidade só distribui a inércia.
+- `examples/robo_4_rodas_oficina`: chassi como placa da oficina, mesmas massas; inclinação máxima e vereditos iguais aos do `robo_4_rodas` dentro de 1%, menos tombamento e patinagem (até 4%), porque a placa sobe o centro de massa 3,8 mm. `robo_completo.yaml` traz suportes e cubos; a primeira compilação leva cerca de 1 min (decomposição convexa) e as seguintes menos de 1 s, porque as cascas ficam em disco (`BANCADA_HULL_CACHE_DIR`); os vereditos não foram rodados nele.
+- Material `generico.pla`: densidade e módulo da ficha Ingeo 4043D (barra injetada), `estimado`, `nao_revisado`. Peça impressa é menos rígida: há fabricante que declara de 2,3 a 2,4 GPa em corpo impresso, contra 3,6 GPa da ficha. Com massa explícita no corpo, a densidade só distribui a inércia.
 - Cena 3D: tapete de medida em mm, ângulo da rampa cotado, rastro com distância, materiais só visuais. O modelo do fabricante aparece quando baixado (`GET /api/parts/{id}/model.glb`); sem ele, o corpo de reserva.
 
 ## 22. Fase 7: mundos, fluidos, lote na GPU, controle, aprendizado e dados sintéticos
@@ -958,18 +962,19 @@ O que saiu diferente do desenho acima vale mais que o desenho; os nomes abaixo s
 |---|---|
 | Empuxo contra Arquimedes | passa (linha d'água dentro de 0,01 mm; momento metacêntrico 0,025%) |
 | Velocidade terminal contra arrasto analítico | passa (0,01% em regime; 0,5% no transitório) |
-| Máscaras e caixas contra a geometria | passa neste PC (1 px por aresta); no CI, job `render` com EGL, ainda não rodado |
+| Máscaras e caixas contra a geometria | passa neste PC (1 px por aresta) e no CI (job `render`, EGL). Com a mesma semente, os rótulos são idênticos byte a byte; o RGB pode variar 1 nível em poucos pixels, por conta da GPU |
 | Lote na GPU contra a CPU (pendente da Fase 6) | passa: 1e-4 nas séries, 2e-4 na distância; com escorregamento só as integrais conferem |
 | Política treinada supera o controlador clássico | supera o PID de velocidade ajustado (-12% de energia, intervalos separados); perde por 4,6 J para um limitador de tensão clássico com a mesma observação. **Decisão do dono.** |
 
 - `scenario/worlds.py` gera o chão de cada mundo (arena, degraus, terreno, cano, água, vento, areia, lama, varredura); plano e rampa geram o mesmo MJCF de antes. `physics/fluid.py` aplica empuxo e arrasto a cada passo em `sim/run.py`.
 - Areia e lama são aproximações (`world_approximate` no relatório). O afundamento só vale parado e não depende de massa nem de pressão. O cano é um polígono de placas: rolamento ao longo do eixo conferido, movimento lateral não.
-- Coeficientes de arrasto de tabela citados de memória: conferir na fonte antes de tratar como fonte.
+- Coeficientes de arrasto conferidos em 2026-12-24 (Hoerner p. 3-17 em reprodução do MIT; NACA TN 2960). São valores de forma, não medidos no corpo; a roda, cilindro curto, sai superestimada.
 - Fora de plano e rampa, os vereditos que usam os modelos de piso saem não avaliados; custo e peso valem. Robô sem rodas (braço, quadrúpede) também: os vereditos de veículo saem não avaliados.
 - `physics/batch.py`: MuJoCo Warp (extra `gpu`), até 4,7 milhões de passos por segundo com 4096 mundos na RTX 5060.
 - `control/`: PID com anti-windup, pure pursuit, cinemática inversa por mínimos quadrados amortecidos, LQR.
 - `learn/`: ambiente de subida, CEM, câmeras com intrínsecos da peça, dados sintéticos em COCO com máscaras, caixas e profundidade.
-- Exemplos: `crawler_tubulacao` (esteiras aproximadas por rodas, sem câmera), `braco_de_mesa` (ponta a 0,14 mm do alvo), `quadrupede` (em pé por PID). O motor 37D substitui servos que a biblioteca não tem.
+- Exemplos: `crawler_tubulacao` (esteiras aproximadas por rodas, sem câmera), `braco_de_mesa` (ponta a 0,13 mm do alvo), `quadrupede` (em pé por PID). O motor 37D substitui servos que a biblioteca não tem. `tests/test_motor_mounting.py` confere, em cada exemplo, que o eixo do motor está na linha da junta e que os corpos dos motores não se atravessam.
+- **Pose e massa da peça montada:** a pose é a da origem da peça (no motor, a face da flange); a massa vai para o centro do corpo de reserva, supondo densidade uniforme. A inércia própria da peça não entra. O programa ainda não avisa quando duas peças se atravessam: só o teste dos exemplos confere, e só entre motores.
 
 ## 23. Fase 8: eletrônica e estrutura
 

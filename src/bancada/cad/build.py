@@ -83,10 +83,13 @@ NORMAL_TOL = 1e-9
 # sempre a mais distante na sua direcao.
 HOLE_OVERSHOOT_MM = 1.0
 
-# Broca para rosca metrica de passo normal, em mm: diametro nominal menos o passo
-# (regra da DIN 336; passos da serie normal da ISO 261). Valores escritos de memoria
-# das normas e nao conferidos contra o texto delas nesta fase: confira antes de usar
-# em peca que vai receber rosca de verdade. A rosca nao e modelada, so o furo liso.
+# Broca para rosca metrica de passo normal, em mm: aproximadamente o diametro
+# nominal menos o passo (ISO 2306:1972, secao 1). M3 a M12 conferidas em 2026-12-24
+# na tabela 1 da IS 10952:1984, identica a ISO 2306:1972:
+# law.resource.org/pub/in/bis/S01/is.10952.1984.pdf (pagina 5 do PDF). A tabela
+# comeca em M3: M2 e M2.5 saem da mesma regra (passos de 0,4 e 0,45 mm) e so foram
+# vistas em fonte secundaria (fractory.com, tabela de brocas para rosca metrica).
+# A rosca nao e modelada, so o furo liso.
 TAP_DRILL_MM: dict[str, float] = {
     "M2": 1.6,
     "M2.5": 2.05,

@@ -1,13 +1,14 @@
-// Faixa de baixo do centro: linha do tempo, e abas de graficos, vereditos e
-// comparacao entre versoes guardadas.
+// Faixa de baixo do centro: linha do tempo, e abas de graficos, vereditos
+// (Verdicts.tsx) e comparacao entre versoes guardadas.
 
-import { Check, Minus, Pause, Play, Trash2, TriangleAlert, X } from "lucide-react";
+import { Pause, Play, Trash2 } from "lucide-react";
 import { lastTime, sim, useCursor, useSim } from "../sim";
 import { useStore } from "../state/store";
 import type { Snapshot, Verdict } from "../types";
 import { marginText, num } from "../units";
 import { Charts } from "./Charts";
-import { ICON, IconButton, StatusBadge, statusLabel } from "./ui";
+import { ICON, IconButton, statusLabel } from "./ui";
+import { VerdictCard, VerdictTable } from "./Verdicts";
 
 export function Timeline() {
   const s = useSim();
@@ -61,186 +62,6 @@ export function Timeline() {
       )}
       {has && s.revision !== state.revision && <span className="stale-note small">versão anterior</span>}
     </div>
-  );
-}
-
-// Do pior para o melhor, entre os testes que tem veredito. Os que ficaram sem
-// veredito (nao validado, nao avaliado) nao decidem o projeto: sao contados a parte.
-const SEVERITY: Verdict["status"][] = ["nao_passa", "passa_com_margem_baixa", "passa"];
-const judged = (v: Verdict) => SEVERITY.includes(v.status);
-const STATUS_CSS: Record<Verdict["status"], string> = {
-  passa: "ok",
-  passa_com_margem_baixa: "warn",
-  nao_passa: "bad",
-  nao_validado: "none",
-  nao_avaliado: "none",
-};
-
-// O teste que decide o projeto: entre os que tem veredito, o de pior status e, no
-// empate, o de menor margem. Sem nenhum com veredito, o primeiro da lista.
-function decisive(verdicts: Verdict[]): Verdict | null {
-  let worst: Verdict | null = null;
-  const pool = verdicts.some(judged) ? verdicts.filter(judged) : verdicts.slice(0, 1);
-  for (const v of pool) {
-    if (!worst) {
-      worst = v;
-      continue;
-    }
-    const a = SEVERITY.indexOf(v.status);
-    const b = SEVERITY.indexOf(worst.status);
-    if (a < b || (a === b && (v.margin ?? Infinity) < (worst.margin ?? Infinity))) worst = v;
-  }
-  return worst;
-}
-
-// Veredito do projeto em destaque, acima dos graficos. Mostra o teste decisivo
-// (regra em `decisive`), a margem dele e a peca que limita; os outros testes
-// ficam na aba Vereditos. Nenhum numero novo: tudo vem da resposta do servidor.
-function VerdictCard() {
-  const { state, dispatch } = useStore();
-  const result = state.verdicts;
-  const v = result ? decisive(result.verdicts) : null;
-  if (!result || !v) return null;
-  const css = STATUS_CSS[v.status] ?? "none";
-  const Icon = css === "ok" ? Check : css === "warn" ? TriangleAlert : css === "bad" ? X : Minus;
-  const total = result.verdicts.filter(judged).length;
-  const failing = result.verdicts.filter((x) => x.status === "nao_passa").length;
-  // Testes sem veredito ficam ao lado do status, no mesmo peso: um "Passa" sozinho
-  // diria mais do que o calculo diz.
-  const unvalidated = result.verdicts.filter((x) => x.status === "nao_validado").length;
-  const unassessed = result.verdicts.filter((x) => x.status === "nao_avaliado").length;
-  const open = [
-    unvalidated > 0 ? `${unvalidated} ${unvalidated === 1 ? "não validado" : "não validados"}` : "",
-    unassessed > 0 ? `${unassessed} sem veredito` : "",
-  ].filter(Boolean);
-  const stale = state.verdictRevision !== state.revision;
-  const unreviewed = result.verdicts.some((x) => x.uses_unreviewed_parts);
-  const part = v.bottleneck_part_id ? state.parts.find((p) => p.id === v.bottleneck_part_id) : undefined;
-  const multiple = v.margin !== null && v.margin >= 2;
-  return (
-    <section className={`verdict-card ${css}`} data-testid="verdict-card" data-status={v.status} data-test={v.test_id} aria-label="Veredito do projeto">
-      <div className="verdict-head">
-        <span className={`verdict-status status ${css}`}>
-          <Icon size={20} strokeWidth={1.75} aria-hidden />
-          <span>{statusLabel(v.status)}</span>
-          {judged(v) && open.length > 0 && (
-            <span className="verdict-open" data-testid="verdict-card-open">
-              · {open.join(", ")}
-            </span>
-          )}
-        </span>
-        <span className="verdict-test">{v.title}</span>
-      </div>
-      <dl className="verdict-facts">
-        <div>
-          <dt>Margem</dt>
-          <dd className="mono" data-testid="verdict-card-margin">
-            {marginText(v.margin)}
-          </dd>
-          {v.margin_p05 !== null && v.margin_p95 !== null && (
-            <dd className="small muted mono">
-              {marginText(v.margin_p05, multiple)} a {marginText(v.margin_p95, multiple)} em 90%
-            </dd>
-          )}
-        </div>
-        <div>
-          <dt>Gargalo</dt>
-          <dd data-testid="verdict-card-bottleneck" title={part ? part.model : undefined}>
-            {part ? part.model : (v.bottleneck_part_id ?? "-")}
-          </dd>
-          {part && <dd className="small muted mono">{part.id}</dd>}
-        </div>
-        <div>
-          <dt>Testes</dt>
-          <dd className="mono" data-testid="verdict-card-count">
-            {total - failing} de {total} passam
-          </dd>
-          <dd className="small">
-            <button type="button" className="link" data-testid="verdict-card-all" onClick={() => dispatch({ type: "dock", dock: "verdicts" })}>
-              Ver todos
-            </button>
-          </dd>
-        </div>
-      </dl>
-      {(stale || unreviewed) && (
-        <p className="verdict-notes small">
-          {stale && <strong className="stale-note">O projeto mudou depois deste cálculo: refaça os vereditos. </strong>}
-          {unreviewed && <span className="tag warn">usa peça não revisada</span>}
-        </p>
-      )}
-    </section>
-  );
-}
-
-function VerdictTable() {
-  const { state } = useStore();
-  const result = state.verdicts;
-  if (!result) {
-    return <p className="dock-empty">Preencha a missão e use "Vereditos" para avaliar o projeto.</p>;
-  }
-  const stale = state.verdictRevision !== state.revision;
-  return (
-    <div className="dock-scroll">
-      <p className="muted small table-note">
-        Monte Carlo com {result.samples} amostras{result.discarded ? `, ${result.discarded} descartadas` : ""}.
-        {stale && <strong className="stale-note"> O projeto mudou depois deste cálculo: refaça os vereditos.</strong>}
-      </p>
-      <table className="table" data-testid="verdict-table">
-        <thead>
-          <tr>
-            <th>Teste</th>
-            <th>Status</th>
-            <th className="n">Margem</th>
-            <th className="n">Faixa de 90%</th>
-            <th className="n">Passa em</th>
-            <th>Gargalo e sugestão</th>
-          </tr>
-        </thead>
-        <tbody>
-          {result.verdicts.map((v) => (
-            <VerdictRow key={v.test_id} v={v} />
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function VerdictRow({ v }: { v: Verdict }) {
-  const multiple = v.margin !== null && v.margin >= 2;
-  return (
-    <tr data-testid="verdict-row" data-test={v.test_id}>
-      <td>
-        <div>{v.title}</div>
-        <div className="muted small">{v.explanation}</div>
-        {v.notes.map((note, i) => (
-          <div key={i} className="muted small">
-            {note}
-          </div>
-        ))}
-        {v.uses_unreviewed_parts && <span className="tag warn">usa peça não revisada</span>}
-      </td>
-      <td>
-        <StatusBadge status={v.status} />
-      </td>
-      <td className="n">{marginText(v.margin)}</td>
-      <td className="n">
-        {v.margin_p05 === null || v.margin_p95 === null
-          ? "-"
-          : `${marginText(v.margin_p05, multiple)} a ${marginText(v.margin_p95, multiple)}`}
-      </td>
-      <td className="n">{v.pass_fraction === null ? "-" : `${num(v.pass_fraction * 100, 0)}%`}</td>
-      <td>
-        {v.bottleneck_part_id ? <code>{v.bottleneck_part_id}</code> : <span className="muted">-</span>}
-        {v.suggestions.map((s, i) => (
-          <div key={i} className="small suggestion">
-            Trocar <code>{s.replace_part_id}</code> por <code>{s.with_part_id}</code>: {s.effect} (margem depois{" "}
-            {marginText(s.margin_after)}
-            {s.cost_delta !== null ? `, custo ${s.cost_delta >= 0 ? "+" : "−"}${num(Math.abs(s.cost_delta), 2)} ${s.currency ?? ""}` : ""})
-          </div>
-        ))}
-      </td>
-    </tr>
   );
 }
 
@@ -381,8 +202,8 @@ export function Dock() {
         {state.dock === "charts" &&
           (idle ? (
             <p className="dock-empty" data-testid="charts-empty">
-              Os gráficos aparecem aqui quando uma simulação roda: tensão do barramento, correntes, velocidades e
-              temperatura, todos no mesmo eixo de tempo.
+              Simule para ver os gráficos: tensão do barramento, correntes, velocidades e temperatura, todos no mesmo eixo
+              de tempo.
             </p>
           ) : (
             <Charts />

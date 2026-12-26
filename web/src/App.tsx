@@ -6,14 +6,18 @@ import { api, errorsOf } from "./api";
 import { Palette } from "./components/Catalog";
 import { Dock } from "./components/Dock";
 import { Electrical } from "./components/Electrical";
+import { ErrorPanel } from "./components/ErrorPanel";
 import { Inspector } from "./components/Inspector";
 import { BomPanel, Tree } from "./components/LeftColumn";
 import { MissionPanel, ScenarioPanel } from "./components/RightColumn";
 import { ShopCenter, ShopLeft, ShopRight } from "./components/Shop";
+import { Start } from "./components/Start";
+import { Steps } from "./components/Steps";
 import { TopBar, useProjectActions } from "./components/TopBar";
-import { ErrorList } from "./components/ui";
 import { Viewport } from "./components/Viewport";
+import { sim } from "./sim";
 import { initialShop, ShopContext, shopReducer, useShop, useShopBuild } from "./shop/store";
+import { DesktopProvider, useDesktop } from "./desktop";
 import { initialState, reducer, StoreContext, useStore, type State } from "./state/store";
 import type { BodyMountPoint } from "./types";
 
@@ -56,35 +60,21 @@ function ViewTabs() {
   );
 }
 
-function Start() {
-  const { state } = useStore();
-  const actions = useProjectActions();
-  return (
-    <div className="start" data-testid="start">
-      <h1>Nenhum robô aberto</h1>
-      <p className="muted">
-        Abra um projeto de exemplo, crie um robô de rodas a partir das cotas ou importe um arquivo YAML ou JSON, pelos
-        botões da barra de cima.
-      </p>
-      {state.projects.length > 0 && (
-        <div className="button-row">
-          {state.projects.map((name) => (
-            <button key={name} type="button" className="button" data-testid={`start-open-${name}`} onClick={() => actions.openProject(name)}>
-              Abrir {name}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function Workspace() {
   const { state, dispatch } = useStore();
   const { shop, shopDispatch } = useShop();
   const { doc, revision } = state;
   const inShop = doc !== null && state.tab === "oficina";
   useShopBuild(shop, shopDispatch);
+  const { pending, clearPending } = useDesktop();
+  const { openProject } = useProjectActions();
+  useEffect(() => {
+    if (pending === null) return;
+    clearPending();
+    void openProject(pending);
+    // So quando a ponte abre outro projeto: openProject muda a cada desenho da tela.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending]);
 
   useEffect(() => {
     Promise.all([api.parts(), api.projects()])
@@ -92,12 +82,15 @@ function Workspace() {
       .catch((exc) => dispatch({ type: "notice", errors: errorsOf(exc) }));
   }, [dispatch]);
 
+  // Outro robo na tela (inclusive por desfazer): a corrida guardada nao e dele.
+  useEffect(() => sim.reset(), [state.loads]);
+
   // Validacao: espera o usuario parar de editar, cancela o pedido anterior.
   useEffect(() => {
     if (!doc) return;
     const abort = new AbortController();
     const timer = setTimeout(() => {
-      dispatch({ type: "checking" });
+      dispatch({ type: "checking", at: performance.now() });
       api
         .check(doc, abort.signal)
         .then((result) => dispatch({ type: "checked", revision, result }))
@@ -158,10 +151,9 @@ function Workspace() {
     return () => window.removeEventListener("keydown", onKey);
   }, [dispatch, shopDispatch, inShop]);
 
-  const errors = [...state.errors, ...state.notice];
   return (
     <div
-      className="app"
+      className={doc ? "app" : "app empty"}
       data-testid="app"
       data-revision={state.revision}
       data-checked={state.checkedRevision}
@@ -182,31 +174,29 @@ function Workspace() {
         )}
       </aside>
       <main className="center">
-        {errors.length > 0 && (
-          <div className="error-panel" data-testid="error-panel">
-            <h2>{state.errors.length > 0 ? "O projeto tem erros" : "Não foi possível"}</h2>
-            <ErrorList errors={errors} />
-          </div>
-        )}
         {doc && <ViewTabs />}
+        {doc && !inShop && <Steps />}
+        <ErrorPanel />
         {/* A vista 3D continua montada por baixo da eletrica: guarda a camera e nao
             desmonta os rotulos HTML da cena no meio de um quadro. */}
         {doc ? <Viewport hidden={state.tab !== "3d"} /> : <Start />}
         {doc && state.tab === "eletrica" && <Electrical />}
         {inShop && <ShopCenter />}
-        {(!doc || state.tab === "3d") && <Dock />}
+        {doc && state.tab === "3d" && <Dock />}
       </main>
-      <aside className="column right">
-        {inShop ? (
-          <ShopRight />
-        ) : (
-          <>
-            <Inspector />
-            <ScenarioPanel />
-            <MissionPanel />
-          </>
-        )}
-      </aside>
+      {doc && (
+        <aside className="column right">
+          {inShop ? (
+            <ShopRight />
+          ) : (
+            <>
+              <Inspector />
+              <ScenarioPanel />
+              <MissionPanel />
+            </>
+          )}
+        </aside>
+      )}
     </div>
   );
 }
@@ -219,7 +209,9 @@ export function App() {
   return (
     <StoreContext.Provider value={store}>
       <ShopContext.Provider value={shopStore}>
-        <Workspace />
+        <DesktopProvider>
+          <Workspace />
+        </DesktopProvider>
       </ShopContext.Provider>
     </StoreContext.Provider>
   );

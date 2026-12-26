@@ -12,6 +12,10 @@ ciclo de trabalho d:
   velocidade:        w = (d * V_bus - Rt * I) / Ke      (malha do motor)
 
 Nao ha iteracao: a corrente sai da carga, e a velocidade sai da corrente.
+
+So existe esse regime se o robo de fato sobe. `cruise` confere, pela estatica de
+analytic/incline.py, que os dois eixos estao apoiados e que o atrito disponivel
+(com o torque que os motores conseguem dar) segura a componente do peso.
 """
 
 from __future__ import annotations
@@ -22,9 +26,37 @@ from dataclasses import dataclass
 from bancada.analytic.incline import VehicleCase
 
 
+def _no_grip(case: VehicleCase, slope: float, duty: float, voc: float) -> str:
+    """Por que o robo nao se sustenta na rampa, ou "" se ele se sustenta.
+
+    Tombamento: carga negativa em um dos eixos (o centro de massa saiu de entre os
+    contatos). Tracao: a soma por eixo de min(forca dos motores, mu * N) nao chega a
+    m * g * sen(th). A forca dos motores e a de velocidade quase nula, a maior que
+    eles dao: I = d * Voc / (Rt + n * R_int * d^2), da malha do motor com w = 0 e
+    V_bus = Voc - R_int * n * d * I, limitada pelo driver.
+    """
+    n = case.motors_front + case.motors_rear
+    w = case.mass * case.gravity
+    front = w * (case.com_from_rear * math.cos(slope) - case.com_height * math.sin(slope))
+    front /= case.wheelbase
+    rear = w * math.cos(slope) - front
+    if front < 0 or rear < 0:
+        return "tombamento"
+    current = duty * voc / (case.total_resistance + n * case.battery_resistance * duty**2)
+    force = case.kt * (min(current, case.current_limit) - case.no_load_current) / case.wheel_radius
+    grip = min(case.motors_front * force, case.friction * front) + min(
+        case.motors_rear * force, case.friction * rear
+    )
+    if case.friction <= 0 or grip < w * math.sin(slope):
+        return "sem tracao"
+    return ""
+
+
 @dataclass(frozen=True)
 class Cruise:
-    feasible: bool  # falso se o motor nao vence a carga ou o driver limita antes
+    # Falso se o motor nao vence a carga, o driver limita antes, as rodas patinam sem
+    # subir ou o robo tomba.
+    feasible: bool
     speed: float  # m/s
     wheel_speed: float  # rad/s
     wheel_torque: float  # N*m por roda
@@ -37,6 +69,13 @@ class Cruise:
 def cruise(
     case: VehicleCase, slope: float, *, duty: float = 1.0, voc: float | None = None
 ) -> Cruise:
+    if slope < 0:
+        # Descendo, a carga empurra o motor e a perda da reducao muda de lado
+        # (power/bus.py). Esta conta so tem o sentido em que o motor empurra.
+        raise ValueError(
+            "o cálculo analítico não modela a descida; use inclinação de 0° para cima, ou a "
+            "simulação"
+        )
     n = case.motors_front + case.motors_rear
     voc = case.open_circuit_voltage if voc is None else voc
     torque = case.mass * case.gravity * math.sin(slope) * case.wheel_radius / n
@@ -50,6 +89,9 @@ def cruise(
         )
     if omega <= 0:
         return Cruise(False, 0.0, 0.0, torque, current, v_bus, battery, "motor nao vence a carga")
+    why = _no_grip(case, slope, duty, voc)
+    if why:
+        return Cruise(False, 0.0, 0.0, torque, current, v_bus, battery, why)
     return Cruise(True, omega * case.wheel_radius, omega, torque, current, v_bus, battery)
 
 
@@ -144,7 +186,8 @@ def autonomy(
     constante, entao dt = dq / I_bat e dx = v * dt. A tensao em aberto cai com a
     carga, e com ela a velocidade. Para antes do fim da carga se o barramento
     cair abaixo de min_bus_voltage ou se o robo deixar de vencer a carga.
-    capacity em coulomb.
+    capacity em coulomb. Sem consumo nenhum (piso plano e motor sem corrente em
+    vazio) o modelo nao tem autonomia: tempo e distancia saem nan.
     """
     dq = capacity / steps
     time = distance = 0.0
@@ -154,6 +197,8 @@ def autonomy(
             return Autonomy(time, distance, state.reason)
         if state.bus_voltage < min_bus_voltage:
             return Autonomy(time, distance, "barramento abaixo do minimo")
+        if state.battery_current <= 0:
+            return Autonomy(math.nan, math.nan, "sem consumo")
         dt = dq / state.battery_current
         time += dt
         distance += state.speed * dt

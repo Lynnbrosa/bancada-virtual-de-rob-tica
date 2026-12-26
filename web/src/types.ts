@@ -70,6 +70,9 @@ export interface Robot {
 export type Json = Record<string, unknown>;
 
 export interface Doc {
+  // Pasta do projeto aberto: os caminhos relativos do documento valem a partir dela.
+  // Viaja com o documento, entao desfazer uma abertura traz o projeto anterior.
+  project?: string;
   robot: Robot;
   scenario: Json;
   mission: Json;
@@ -103,10 +106,11 @@ export interface Placement {
 
 // Caixa: centrada em X e Y do `at`, cresce em +Z. Cilindro: eixo em +Z do `at`,
 // de z = 0 a z = length; `flat` (eixo D) e a distancia da face do chanfro ao lado
-// oposto, com o chanfro do lado +X.
+// oposto, com o chanfro do lado +X. `flat_length` e quanto do comprimento tem
+// chanfro, a partir da ponta (z = length); ausente ou null = o comprimento todo.
 export type EnvelopeShape =
   | { shape: "box"; name: string | null; at: Placement; size: number[] }
-  | { shape: "cylinder"; name: string | null; at: Placement; diameter: number; length: number; flat: number | null };
+  | { shape: "cylinder"; name: string | null; at: Placement; diameter: number; length: number; flat: number | null; flat_length?: number | null };
 
 export interface MountPointInfo {
   name: string;
@@ -114,6 +118,7 @@ export interface MountPointInfo {
   at: Placement;
   diameter: number | null;
   flat: number | null;
+  flat_length?: number | null;
   length: number | null;
   count: number | null;
   circle_diameter: number | null;
@@ -235,6 +240,13 @@ export interface CheckResult {
   motors: string[];
 }
 
+// Peca da oficina que o servidor esta construindo agora para a fisica.
+export interface CompilingPiece {
+  piece: string;
+  stage: "solido" | "espera" | "colisao";
+  seconds: number;
+}
+
 export interface Frame {
   t: number;
   poses: number[][];
@@ -267,6 +279,16 @@ export interface Suggestion {
   currency: string | null;
 }
 
+// Um parametro que move a margem. `owner` e o id da peca ou "cenario"; elasticidade e
+// quantos por cento a razao capacidade / exigencia muda com 1% a mais no parametro.
+export interface Driver {
+  owner: string;
+  parameter: string;
+  confidence: string;
+  elasticity: number;
+  variance_share: number;
+}
+
 export interface Verdict {
   test_id: string;
   title: string;
@@ -282,6 +304,7 @@ export interface Verdict {
   confidence: string | null;
   bottleneck_part_id: string | null;
   uses_unreviewed_parts: boolean;
+  drivers?: Driver[];
   suggestions: Suggestion[];
   explanation: string;
   notes: string[];

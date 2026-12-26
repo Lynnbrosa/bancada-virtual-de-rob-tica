@@ -24,6 +24,31 @@ const FLAGS: Record<string, string> = {
   driver_undervoltage: "Driver desligou por subtensão",
   driver_current_limited: "Driver limitou a corrente",
   battery_over_max_discharge: "Bateria acima da descarga máxima",
+  battery_depleted: "Carga pedida passou da capacidade da bateria",
+  world_approximate: "Piso com modelo aproximado",
+  fluid_drag_limited: "Arrasto do fluido limitado",
+};
+// O que fazer com o resultado quando o aviso acende (mesmo sentido do relatorio HTML).
+const FLAG_HELP: Record<string, string> = {
+  battery_depleted:
+    "A simulação continua andando, mas a bateria real já teria acabado: ignore o trecho depois desse ponto.",
+  world_approximate:
+    "O modelo deste piso não foi validado contra ensaio: trate tração e consumo como estimativa.",
+  fluid_drag_limited:
+    "O arrasto foi limitado para a conta não divergir: este resultado não é válido.",
+};
+// Pisos do cenario (scenario/schema.py). A tela so cria rampa e plano; os outros
+// chegam pelo arquivo do projeto.
+const WORLDS: Record<string, string> = {
+  arena: "Arena",
+  steps: "Degraus",
+  terrain: "Terreno",
+  pipe: "Cano",
+  water: "Água",
+  wind: "Vento",
+  sand: "Areia",
+  mud: "Lama",
+  scan: "Varredura 3D",
 };
 const STATUS_TEXT: Record<string, string> = {
   idle: "Nenhuma simulação ainda",
@@ -59,7 +84,7 @@ export function ScenarioPanel() {
   };
 
   const setType = (type: string) => {
-    if (type === world.type) return;
+    if (type === world.type || type in WORLDS) return;
     const next: Json =
       type === "ramp"
         ? { type, angle: "0 deg", length: "20 m", width: "4 m", friction: world.friction }
@@ -73,10 +98,12 @@ export function ScenarioPanel() {
     <Panel title="Cenário e simulação" testId="sim-panel">
       <SelectRow
         label="Piso"
+        testId="scenario-world"
         value={text(world.type)}
         options={[
           { value: "ramp", label: "Rampa" },
           { value: "plane", label: "Plano" },
+          ...(text(world.type) in WORLDS ? [{ value: text(world.type), label: WORLDS[text(world.type)] }] : []),
         ]}
         onChange={setType}
       />
@@ -94,6 +121,11 @@ export function ScenarioPanel() {
         testId="scenario-friction"
         onCommit={(t) => set(["world", "friction", "value"], numeric(t), "atrito do piso")}
       />
+      {get(world, ["friction", "confidence"]) === "estimado" && (
+        <p className="inline-note" data-testid="friction-estimated">
+          <span className="tag warn">estimado</span> {text(get(world, ["friction", "source", "note"]))}
+        </p>
+      )}
       <div className="row">
         <span className="row-label">Duração (s)</span>
         <div className="row-control">
@@ -155,6 +187,14 @@ export function ScenarioPanel() {
               <FlagRow key={key} label={FLAGS[key] ?? key} on={Boolean(on)} />
             ))}
           </dl>
+          {Object.keys(FLAG_HELP).map(
+            (key) =>
+              flags[key] && (
+                <p key={key} className="inline-note warn">
+                  {FLAG_HELP[key]}
+                </p>
+              ),
+          )}
           {s.end!.notes.length > 0 && (
             <>
               <h3 className="sub">Notas da simulação</h3>
@@ -207,21 +247,22 @@ export function MissionPanel() {
   };
 
   const verdicts = async () => {
-    dispatch({ type: "verdict-start" });
-    const revision = state.revision;
+    dispatch({ type: "verdict-start", at: performance.now() });
+    const { revision, loads } = state;
     try {
-      dispatch({ type: "verdict-done", revision, result: await api.verdict(doc, count()) });
+      dispatch({ type: "verdict-done", revision, loads, result: await api.verdict(doc, count()) });
     } catch (exc) {
-      dispatch({ type: "verdict-failed", errors: errorsOf(exc) });
+      dispatch({ type: "verdict-failed", loads, errors: errorsOf(exc) });
     }
   };
   const report = async () => {
     setReportBusy(true);
+    const { loads } = state;
     try {
       const { name, html } = await api.report(doc, count());
       download(name, html, "text/html");
     } catch (exc) {
-      dispatch({ type: "verdict-failed", errors: errorsOf(exc) });
+      dispatch({ type: "verdict-failed", loads, errors: errorsOf(exc) });
     } finally {
       setReportBusy(false);
     }
@@ -229,6 +270,7 @@ export function MissionPanel() {
 
   return (
     <Panel title="Missão e vereditos" testId="mission-panel">
+      <p className="muted small">O que o robô tem que fazer. Campo vazio deixa o teste dele sem veredito.</p>
       <FieldRow label="Nome" mono={false} value={text(mission.name)} onCommit={(t) => set(["name"], t, "nome da missão")} />
       <FieldRow
         label="Inclinação de trabalho"
@@ -310,7 +352,7 @@ export function MissionPanel() {
           data-fresh={state.verdicts !== null && state.verdictRevision === state.revision && !state.verdictBusy}
           onClick={verdicts}
         >
-          {state.verdictBusy ? "Calculando" : "Vereditos"}
+          {state.verdictBusy ? "Calculando" : "Calcular vereditos"}
         </button>
         <button type="button" className="button" disabled={reportBusy} data-testid="report-export" onClick={report}>
           {reportBusy ? "Gerando" : "Exportar relatório"}

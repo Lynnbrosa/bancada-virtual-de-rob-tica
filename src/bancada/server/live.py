@@ -12,6 +12,7 @@ Rota: WebSocket /api/twin. O cliente manda uma mensagem JSON:
       "source": {"file": "robo_x/ensaio.csv"}   # arquivo gravado, relativo a area de trabalho
              ou {"address": "serial:COM7"}      # ao vivo: serial:PORTA, udp:PORTA, tcp:HOST:PORTA
              ou os dois (o arquivo e a reserva quando BANCADA_DRY_RUN impede a ligacao),
+      "project": "robo_x",   # opcional: pasta de onde valem os caminhos do robo e do cenario
       "control": {...},      # opcional: arquivo de controle, para o ADC do barramento
       "samples": 1000,       # opcional, so ao vivo: quantas amostras ler
       "max_delay": 0.0       # opcional, so arquivo: estima o atraso ate este valor (s)
@@ -40,6 +41,7 @@ nesta maquina: o caminho ao vivo so foi exercitado com uma ligacao falsa em memo
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import urlparse
@@ -115,7 +117,7 @@ class _Session:
     def __init__(self, message: dict, parts_dir: Path, workspace: Path) -> None:
         # Importado aqui para este modulo nao depender de app.py ao ser carregado
         # (app.py e quem inclui este router).
-        from bancada.server.app import _no_external_mesh
+        from bancada.server.app import PROJECT_NAME, _no_external_mesh, _no_external_scan
 
         if not isinstance(message, dict):
             raise LiveError("twin", "o pedido tem que ser um objeto JSON")
@@ -128,6 +130,7 @@ class _Session:
         except ValidationError as error:
             raise LiveError("scenario", str(error)) from error
         _no_external_mesh(self.robot)
+        _no_external_scan(self.scenario)
         self.bus_adc = None
         if message.get("control") is not None:
             try:
@@ -139,6 +142,14 @@ class _Session:
             raise LiveError("parts", "biblioteca com erro; rode `bancada parts validate`")
         self.library = report.parts
         self.workspace = Path(workspace)
+        self.base_dir = self.workspace
+        project = message.get("project")
+        if project is not None:
+            if not re.fullmatch(PROJECT_NAME, str(project)):
+                raise LiveError("project", "nome de projeto inválido")
+            self.base_dir = self.workspace / str(project)
+            if not self.base_dir.is_dir():
+                raise LiveError("project", f"projeto '{project}' não encontrado")
         self.motors = [m.name for m in self.robot.mounts if m.drives_joint]
 
         source = message.get("source")
@@ -192,7 +203,8 @@ class _Session:
             self.scenario,
             telemetry.time,
             replay_duty(telemetry, len(self.motors)),
-            base_dir=self.workspace,
+            base_dir=self.base_dir,
+            scenario_dir=self.base_dir,
         )
 
     def close(self) -> None:

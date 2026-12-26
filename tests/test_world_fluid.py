@@ -373,6 +373,44 @@ def test_stokes_terminal_velocity_with_linear_drag_only():
     assert -data.qvel[2] == pytest.approx(v_t, rel=1e-4)
 
 
+def test_stokes_force_is_the_quadratic_law_with_cd_24_over_reynolds():
+    # Outra forma da mesma lei (Morrison, 2013, p. 1): Cd = 24 / Re, com
+    # Re = rho v (2 r) / mu e area pi r^2. Confere o 6 pi sem repeti-lo.
+    r, mu, speed = 0.01, 5.0, 0.02
+    scenario = water(level="30 m", viscosity=q(mu, "Pa*s"))
+    model, data, fluid = build(
+        scenario,
+        [free_body("esfera", f'type="sphere" size="{r}" mass="1"', "0 0 10")],
+        overrides={"esfera": DragSpec(cd=0.0)},
+    )
+    data.qvel[0] = speed
+    reynolds = RHO * speed * 2 * r / mu
+    assert reynolds < 0.1
+    expected = 0.5 * RHO * speed**2 * math.pi * r**2 * 24 / reynolds
+    assert fluid.apply(model, data).drag[0] == pytest.approx(-expected, rel=1e-9)
+
+
+def test_default_sphere_drag_against_an_independent_correlation():
+    # Morrison, "Data Correlation for Drag Coefficient for Sphere", 2013, eq. 1,
+    # ajustada aos dados de Schlichting (1955):
+    # galileoandeinstein.phys.virginia.edu/more_stuff/Applets/Projectile/
+    # DataCorrelationForSphereDrag2013.pdf
+    def morrison(re):
+        a, b = re / 5.0, re / 263_000
+        return (
+            24 / re
+            + 2.6 * a / (1 + a**1.52)
+            + 0.411 * b**-7.94 / (1 + b**-8.00)
+            + re**0.80 / 461_000
+        )
+
+    ratio = [DEFAULT_DRAG_COEFFICIENT["sphere"] / morrison(re) for re in (1e4, 3e4, 1e5)]
+    # Publicado em physics/fluid.py: o padrao fica de 10% a 20% acima.
+    assert all(1.08 < x < 1.21 for x in ratio)
+    # Depois da crise do arrasto o padrao nao vale: mais que o dobro do real.
+    assert DEFAULT_DRAG_COEFFICIENT["sphere"] / morrison(5e5) > 2
+
+
 def test_body_drag_override_and_scenario_coefficient():
     # Cd do corpo (DragSpec) manda sobre o do cenario, que manda sobre a tabela.
     r = 0.05

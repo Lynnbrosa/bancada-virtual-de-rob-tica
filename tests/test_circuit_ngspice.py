@@ -255,6 +255,17 @@ def test_regime_reference_is_the_power_module_formula():
     assert ref.battery_current == pytest.approx(d * current)
 
 
+def test_regime_reference_conserves_energy():
+    # Conferencia independente da formula fechada: a potencia que sai da bateria
+    # ideal tem que ser a perda nas resistencias mais a potencia mecanica Ke w I.
+    ref = bridge.regime_reference(BRIDGE)
+    i, i_bat = ref.motor_current, ref.battery_current
+    losses = 0.1 * i_bat**2 + (2.0 + 0.4) * i**2
+    assert 12.0 * i_bat == pytest.approx(losses + 0.5 * 10.0 * i, rel=1e-12)
+    # E a queda na bateria e a resistencia interna vezes a corrente dela.
+    assert ref.bus_voltage == pytest.approx(12.0 - 0.1 * i_bat, rel=1e-12)
+
+
 def test_h_bridge_netlist_text():
     lines = to_spice(bridge.h_bridge_circuit(BRIDGE)).splitlines()
     assert "Vbat batp 0 DC 12" in lines

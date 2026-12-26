@@ -11,10 +11,11 @@ As checagens so olham o que da para afirmar com os dados das pecas. Peca sem
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from bancada.parts.geometry import Pin, PinDirection, PinRole
-from bancada.parts.schema import PartBase
+from bancada.parts.schema import Battery, DCGearMotor, MotorDriver, PartBase
 from bancada.robot.schema import Robot, Wire
 
 
@@ -152,6 +153,8 @@ def check_wiring(robot: Robot, library: dict[str, PartBase]) -> WiringReport:
     - saida_em_saida: duas saidas na mesma rede.
     - tensao: faixa da fonte fora da faixa de quem recebe.
     - pino_obrigatorio: pino marcado `required` sem nenhum fio.
+    - ligacao, tambem: cada motor em um canal de um driver, cada driver em uma
+      bateria (`drive_topology`). Vale para peca sem `pins`.
     """
     findings: list[Finding] = []
     parts: dict[str, PartBase] = {}
@@ -215,7 +218,101 @@ def check_wiring(robot: Robot, library: dict[str, PartBase]) -> WiringReport:
     findings += _check_outputs(nets, pin_index)
     findings += _check_voltage(nets, pin_index)
     findings += _check_required(links, pin_index)
+    # Com uma ponta que nao existe, a topologia so repetiria o mesmo erro.
+    if not any(f.rule == "ligacao" for f in findings):
+        findings += drive_topology(robot, library).findings
     return WiringReport(tuple(findings), unchecked)
+
+
+@dataclass(frozen=True)
+class DriveLink:
+    motor: str  # montagem do motor
+    driver: str  # montagem do driver
+    channel: int
+
+
+@dataclass(frozen=True)
+class DriveTopology:
+    links: tuple[DriveLink, ...]
+    batteries: tuple[str, ...]
+    findings: tuple[Finding, ...]
+
+
+def drive_topology(robot: Robot, library: dict[str, PartBase]) -> DriveTopology:
+    """Motor -> canal do driver -> bateria. E a unica leitura dessa cadeia: a
+    compilacao monta os motores com ela e a vista eletrica mostra os mesmos erros."""
+    parts = {m.name: library[m.part] for m in robot.mounts if m.part in library}
+    findings: list[Finding] = []
+    links: list[DriveLink] = []
+    used: dict[tuple[str, int], str] = {}
+    supply: dict[str, str | None] = {}  # driver -> bateria (None: com erro, ja acusado)
+
+    def wires_at(mount: str, terminal: str) -> tuple[str, ...]:
+        found = []
+        for wire in robot.wires:
+            for endpoint in (wire.a, wire.b):
+                m, name = split(endpoint)
+                if m == mount and terminal_of(parts[m], name) == terminal:
+                    found.append(wire.id)
+        return tuple(dict.fromkeys(found))
+
+    def error(message: str, mount: str, terminal: str) -> None:
+        findings.append(Finding("erro", "ligacao", message, wires_at(mount, terminal)))
+
+    def only_link(mount: str, terminal: str) -> tuple[str, str] | None:
+        found = sorted(terminal_links(robot, library, mount, terminal))
+        if len(found) == 1:
+            return found[0]
+        # Terminal solto com pino obrigatorio: a regra pino_obrigatorio ja acusa.
+        reported = any(p.required for p in pins_of(parts[mount], terminal))
+        if found or not reported:
+            message = f"terminal '{mount}.{terminal}' precisa de exatamente uma ligação"
+            detail = f" ({', '.join('.'.join(f) for f in found)})" if found else ""
+            error(f"{message}; achei {len(found)}{detail}", mount, terminal)
+        return None
+
+    def battery_of(driver: str) -> str | None:
+        end = only_link(driver, "vin")
+        if end is None:
+            return None
+        if not isinstance(parts[end[0]], Battery) or end[1] != "out":
+            error(f"'{driver}.vin' tem que estar ligado a '<bateria>.out'", driver, "vin")
+            return None
+        return end[0]
+
+    for motor, part in parts.items():
+        if not isinstance(part, DCGearMotor):
+            continue
+        end = only_link(motor, "power")
+        if end is None:
+            continue
+        driver, terminal = end
+        if not isinstance(parts[driver], MotorDriver):
+            error(f"motor '{motor}' tem que estar ligado a um driver", motor, "power")
+            continue
+        channels = parts[driver].channels
+        match = re.fullmatch(r"m(\d+)", terminal)
+        if not match or not 1 <= int(match.group(1)) <= channels:
+            error(
+                f"terminal '{driver}.{terminal}' inválido; o driver tem canais m1 a m{channels}",
+                motor,
+                "power",
+            )
+            continue
+        channel = int(match.group(1))
+        if (driver, channel) in used:
+            error(f"canal '{driver}.{terminal}' ligado a dois motores", driver, terminal)
+            continue
+        used[driver, channel] = motor
+        if driver not in supply:
+            supply[driver] = battery_of(driver)
+        links.append(DriveLink(motor, driver, channel))
+
+    batteries = tuple(sorted({b for b in supply.values() if b is not None}))
+    if len(batteries) > 1:
+        message = "a bancada suporta exatamente uma bateria alimentando os drivers; achei "
+        findings.append(Finding("erro", "ligacao", message + ", ".join(batteries)))
+    return DriveTopology(tuple(links), batteries, tuple(findings))
 
 
 def _nets(links: list[tuple[str, str, str]]) -> list[tuple[set[str], set[str]]]:

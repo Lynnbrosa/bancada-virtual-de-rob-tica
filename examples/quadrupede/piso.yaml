@@ -5,6 +5,6 @@ world:
     value: 0.7
     unit: dimensionless
     source:
-      note: "chute para pe de borracha em piso seco; medir com o robo travado num plano inclinado ate escorregar"
+      note: "chute para pé de borracha em piso seco; medir com o robô travado num plano inclinado até escorregar"
     confidence: estimado
     tol_rel: 0.3

@@ -293,3 +293,52 @@ def test_reading_in_blocks_loses_no_sample():
     assert [s.encoder[0] for s in first + second + third] == [10 * k for k in range(25)]
     with pytest.raises(TelemetryError, match="0 de 1"):
         reader.read(1, idle_timeout=0.02)
+
+
+# --- numero errado com cara de certo ----------------------------------------------
+
+
+def test_csv_columns_go_by_label_not_by_position(tmp_path):
+    path = tmp_path / "ensaio.csv"
+    path.write_text(
+        "t_s,acc_z,acc_x,acc_y,enc_1,enc_0\n0,9.8,1,2,11,10\n1,9.8,1,2,21,20\n", encoding="utf-8"
+    )
+    telemetry = tm.read_csv(path)
+    assert telemetry.accel[0].tolist() == [1.0, 2.0, 9.8]
+    assert telemetry.encoder.tolist() == [[10, 11], [20, 21]]
+    for header in ("t_s,acc_x,acc_y,acc_y", "t_s,enc_1,enc_2,enc_3"):
+        path.write_text(f"{header}\n0,1,2,3\n1,1,2,3\n", encoding="utf-8")
+        with pytest.raises(TelemetryError):
+            tm.read_csv(path)
+
+
+def test_not_a_number_is_refused():
+    with pytest.raises(TelemetryError, match="tempo"):
+        Telemetry(time=np.array([0.0, np.nan, 1.0]))
+    with pytest.raises(TelemetryError, match="bus_voltage"):
+        Telemetry(time=np.array([0.0, 1.0]), bus_voltage=np.array([12.0, np.nan]))
+
+
+class _Bytes:
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+
+    def read(self, size: int = 4096) -> bytes:
+        data, self.data = self.data, b""
+        return data
+
+
+def test_late_frame_is_dropped_and_only_a_real_wrap_advances_the_clock():
+    def reader(times):
+        frames = [tm.encode_twin_telemetry(Sample(time=t, bus_voltage=12.0), 1) for t in times]
+        return tm.FrameReader(_Bytes(b"".join(frames)))
+
+    late = reader((1.0, 1.1, 1.05, 1.2))  # antes: 1,05 virava 4296 s
+    assert [s.time for s in late.poll()] == pytest.approx([1.0, 1.1, 1.2])
+    assert late.late == 1
+    # Placa reiniciada: erro claro, e nao um leitor mudo nem um salto no relogio.
+    with pytest.raises(TelemetryError, match="reiniciou"):
+        reader((1.0, 100.0, 0.01, 0.02, 0.03, 0.04, 0.05)).poll()
+    period = 2**32 * 1e-6
+    wrap = reader((period - 0.1, period + 0.1))
+    assert [s.time for s in wrap.poll()] == pytest.approx([period - 0.1, period + 0.1])

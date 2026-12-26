@@ -17,9 +17,9 @@ O que este modulo NAO faz, de proposito:
   - nao mexe em review_status, reviewed_by nem reviewed_on: quem aplica a proposta
     e uma pessoa, e uma peca que muda de valor precisa ser revista por ela;
   - nao propoe nada para parametro nao identificavel, nem a partir de telemetria
-    sintetica (gerada pela propria simulacao): isso gravaria como `medido` um
-    numero que ninguem mediu. Para os testes existe `allow_synthetic`, e a nota
-    da fonte diz que a telemetria era sintetica.
+    de origem nao declarada ou sintetica (gerada pela propria simulacao): isso
+    gravaria como `medido` um numero que ninguem mediu. Para os testes existe
+    `allow_synthetic`, e a nota da fonte diz que a telemetria era sintetica.
 
 So o bloco do campo e trocado no texto; comentarios e o resto do arquivo ficam
 como estao, para o diff mostrar so o que mudou.
@@ -37,7 +37,7 @@ import yaml
 from bancada.core.units import to_si
 from bancada.scenario.schema import Scenario
 from bancada.twin.calibrate import SI_UNITS, Calibration, ParameterResult
-from bancada.twin.telemetry import ORIGIN_SYNTHETIC
+from bancada.twin.telemetry import ORIGIN_ROBOT, ORIGIN_SYNTHETIC
 from bancada.verdict.sampling import SCENARIO
 
 
@@ -171,6 +171,12 @@ def propose(
         raise ProposalError(
             "a calibração usou telemetria sintética (gerada pela simulação): o resultado "
             "não é uma medida e não vira proposta para a biblioteca"
+        )
+    if calibration.telemetry_origin not in (ORIGIN_ROBOT, ORIGIN_SYNTHETIC):
+        raise ProposalError(
+            f"a telemetria tem origem '{calibration.telemetry_origin}': só a de um robô de "
+            "verdade vira valor medido. Se foi medida no robô, declare no arquivo: "
+            '\'# origem: robo\' no CSV, ou {"meta": {"origem": "robo"}} no JSON lines'
         )
     proposals, skipped = [], []
     for result in calibration.parameters:

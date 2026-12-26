@@ -15,26 +15,26 @@ schema_version: 2
 name: crawler_tubulacao
 bodies:
   - name: chassi
-    geometry: {shape: box, size: [220 mm, 100 mm, 50 mm]}
+    geometry: {shape: box, size: [220 mm, 140 mm, 50 mm]}
     pose: {xyz: [0 mm, 0 mm, 47 mm]}
     mass: 500 g
   # Rodas no lugar das esteiras: cilindro tem eixo em z; girar -90 graus em x leva
   # o eixo para +y, e velocidade positiva da junta passa a ser rodar para a frente.
   - name: roda_de
     geometry: {shape: cylinder, radius: 35 mm, length: 20 mm}
-    pose: {xyz: [80 mm, 65 mm, 35 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    pose: {xyz: [80 mm, 92 mm, 35 mm], rpy: [-90 deg, 0 deg, 0 deg]}
     mass: 40 g
   - name: roda_dd
     geometry: {shape: cylinder, radius: 35 mm, length: 20 mm}
-    pose: {xyz: [80 mm, -65 mm, 35 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    pose: {xyz: [80 mm, -92 mm, 35 mm], rpy: [-90 deg, 0 deg, 0 deg]}
     mass: 40 g
   - name: roda_te
     geometry: {shape: cylinder, radius: 35 mm, length: 20 mm}
-    pose: {xyz: [-80 mm, 65 mm, 35 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    pose: {xyz: [-80 mm, 92 mm, 35 mm], rpy: [-90 deg, 0 deg, 0 deg]}
     mass: 40 g
   - name: roda_td
     geometry: {shape: cylinder, radius: 35 mm, length: 20 mm}
-    pose: {xyz: [-80 mm, -65 mm, 35 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    pose: {xyz: [-80 mm, -92 mm, 35 mm], rpy: [-90 deg, 0 deg, 0 deg]}
     mass: 40 g
 joints:
   - {name: eixo_de, type: hinge, parent: chassi, child: roda_de, axis: [0, 0, 1]}
@@ -42,13 +42,15 @@ joints:
   - {name: eixo_te, type: hinge, parent: chassi, child: roda_te, axis: [0, 0, 1]}
   - {name: eixo_td, type: hinge, parent: chassi, child: roda_td, axis: [0, 0, 1]}
 mounts:
+  # Dois motores de 70 mm de corpo na mesma linha de eixo: e o que define a bitola de
+  # 184 mm (3 mm de folga entre os fundos).
   - {name: bateria, part: generico.lipo-3s-2200mah-30c, body: chassi, pose: {xyz: [0 mm, 0 mm, 40 mm]}}
   - {name: driver_dianteiro, part: pololu.dual-vnh5019-shield, body: chassi, pose: {xyz: [50 mm, 0 mm, 65 mm]}}
   - {name: driver_traseiro, part: pololu.dual-vnh5019-shield, body: chassi, pose: {xyz: [-50 mm, 0 mm, 65 mm]}}
-  - {name: motor_de, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [80 mm, 25 mm, 35 mm]}, drives_joint: eixo_de}
-  - {name: motor_dd, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [80 mm, -25 mm, 35 mm]}, drives_joint: eixo_dd}
-  - {name: motor_te, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [-80 mm, 25 mm, 35 mm]}, drives_joint: eixo_te}
-  - {name: motor_td, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [-80 mm, -25 mm, 35 mm]}, drives_joint: eixo_td}
+  - {name: motor_de, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [80 mm, 71.5 mm, 28 mm], rpy: [-90 deg, 0 deg, 0 deg]}, drives_joint: eixo_de}
+  - {name: motor_dd, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [80 mm, -71.5 mm, 28 mm], rpy: [-90 deg, 0 deg, 180 deg]}, drives_joint: eixo_dd}
+  - {name: motor_te, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [-80 mm, 71.5 mm, 28 mm], rpy: [-90 deg, 0 deg, 0 deg]}, drives_joint: eixo_te}
+  - {name: motor_td, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [-80 mm, -71.5 mm, 28 mm], rpy: [-90 deg, 0 deg, 180 deg]}, drives_joint: eixo_td}
 wires:
   # Um motor por canal; os dois drivers na mesma bateria.
   - {id: w1, a: driver_dianteiro.VIN, b: bateria.POS}

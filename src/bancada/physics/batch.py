@@ -23,7 +23,8 @@ float32. tests/test_batch_power.py confere as duas contra power.solve_bus.
 Como em sim/run.py, o torque do motor vai para a fisica em duas partes: a parte
 constante como comando do atuador e a parte proporcional a velocidade (forca
 contraeletromotriz) como amortecimento da junta, que o integrador implicitfast
-trata de forma implicita. Por isso a interface nao e o `step(joint_torque)` da
+trata de forma implicita. A perda da caixa com a carga empurrando o motor soma no
+atrito seco da junta (power/bus.py). Por isso a interface nao e o `step(joint_torque)` da
 secao 5: o acoplamento mora dentro do passo do lote.
 
 Parametros por mundo (`WorldParams`): constantes eletricas ja derivadas e os
@@ -58,6 +59,7 @@ import mujoco
 import numpy as np
 
 from bancada.power.battery import battery_model
+from bancada.power.bus import REST_SPEED
 from bancada.power.motor import derive_motor_constants
 from bancada.power.thermal import COPPER_ALPHA_20C
 from bancada.robot.compile import Compiled
@@ -98,7 +100,7 @@ MODEL_FIELDS = (
 )
 MUJOCO_ONLY_FIELDS = ("dof_M0", "dof_length", "bvh_aabb")
 # Campos que podem diferir sem importar: o amortecimento das juntas acionadas e
-# reescrito a cada passo (e sim/run.py deixa o ultimo valor no modelo usado).
+# reescrito a cada passo.
 _IGNORED_FIELDS = ("dof_damping",)
 
 FLAG_UNDERVOLTAGE = 1
@@ -329,49 +331,63 @@ def solve_bus_batch(
     duty: np.ndarray,
     omega: np.ndarray,
     enabled: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """power.bus.solve_bus para N mundos de uma vez.
 
-    Mesmas equacoes (ver o cabecalho de power/bus.py): malha de cada motor,
-    bateria com resistencia interna, limite de corrente do driver por conjunto
-    ativo. Devolve (tensao do barramento (N,), corrente por motor (N, m), quem
-    ficou em limite de corrente (N, m)).
-
-    O laco do conjunto ativo roda para todos os mundos juntos: um mundo que ja
-    convergiu repete a mesma conta e nao muda, entao o resultado por mundo e o
-    da versao escalar.
+    Mesmas equacoes e mesmo metodo (ver o cabecalho de power/bus.py): acha o
+    trecho de reta que contem a unica solucao e resolve o sistema linear dele.
+    Devolve (tensao do barramento (N,), corrente por motor (N, m), quem ficou em
+    limite de corrente (N, m), quem esta na zona morta do driver (N, m)).
     """
     d = np.where(enabled, np.clip(duty, -1.0, 1.0), 0.0)
     rt = motor_resistance + p.driver_resistance
-    back = p.ke * omega + p.driver_voltage_drop * np.sign(d)
+    emf = p.ke * omega
+    drop, i_lim = p.driver_voltage_drop, p.driver_current_limit
     r_int = p.battery_resistance
-    clamped = np.zeros(d.shape, dtype=bool)
-    i_clamp = np.zeros(d.shape)
-    for _ in range(d.shape[1] + 1):
-        free = enabled & ~clamped
-        num = voc - r_int * (
-            p.fixed_current
-            - np.sum(np.where(free, d * back / rt, 0.0), axis=1)
-            + np.sum(np.where(clamped, d * i_clamp, 0.0), axis=1)
-        )
-        den = 1.0 + r_int * np.sum(np.where(free, d * d / rt, 0.0), axis=1)
-        v_bus = num / den
-        current = np.where(free, (d * v_bus[:, None] - back) / rt, 0.0)
-        current = np.where(clamped, i_clamp, current)
-        over = free & (np.abs(current) > p.driver_current_limit)
-        if not over.any():
-            break
-        clamped = clamped | over
-        i_clamp = np.where(over, np.sign(current) * p.driver_current_limit, i_clamp)
-    return v_bus, current, clamped
+    top = drop + rt * i_lim
+    with np.errstate(divide="ignore", invalid="ignore"):
+        breaks = np.concatenate([(emf + b) / d for b in (-top, -drop, drop, top)], axis=1)
+    usable = np.isfinite(breaks)
+    x = np.where(usable, breaks, 0.0)
+    e = d[:, None, :] * x[:, :, None] - emf[:, None, :]
+    current = np.sign(e) * np.clip(
+        (np.abs(e) - drop[:, None, :]) / rt[:, None, :], 0.0, i_lim[:, None, :]
+    )
+    total = p.fixed_current[:, None] + np.sum(d[:, None, :] * current, axis=2)
+    below = x - voc[:, None] + r_int[:, None] * total <= 0
+    low = np.where(usable & below, x, -np.inf).max(axis=1)
+    high = np.where(usable & ~below, x, np.inf).min(axis=1)
+    has_low, has_high = np.isfinite(low), np.isfinite(high)
+    low0, high0 = np.where(has_low, low, 0.0), np.where(has_high, high, 0.0)
+    probe = np.where(
+        has_low & has_high,
+        (low0 + high0) / 2,
+        np.where(has_low, low0 + 1.0, np.where(has_high, high0 - 1.0, 0.0)),
+    )
+
+    e = d * probe[:, None] - emf
+    side = np.sign(e)
+    clamped = enabled & (np.abs(e) > top)
+    free = enabled & ~clamped & ((np.abs(e) > drop) | (drop == 0))
+    back = emf + drop * side
+    num = voc - r_int * (
+        p.fixed_current
+        - np.sum(np.where(free, d * back / rt, 0.0), axis=1)
+        + np.sum(np.where(clamped, d * side * i_lim, 0.0), axis=1)
+    )
+    v_bus = num / (1.0 + r_int * np.sum(np.where(free, d * d / rt, 0.0), axis=1))
+    current = np.where(free, (d * v_bus[:, None] - back) / rt, 0.0)
+    current = np.where(clamped, side * i_lim, current)
+    return v_bus, current, clamped, enabled & ~clamped & ~free
 
 
 def electrical_step(
     p: WorldParams, s: ElectricalState, duty: np.ndarray, omega: np.ndarray, dt: float
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Um passo da parte eletrica para N mundos: os itens 3, 4 e 6 do laco de
-    sim/run.py. Atualiza `s` e devolve (torque em velocidade zero, amortecimento),
-    os dois (N, motores), que e o que a fisica recebe.
+    sim/run.py. Atualiza `s` e devolve (torque em velocidade zero, amortecimento,
+    parte da perda da caixa que e atrito seco), os tres (N, motores), que e o que a
+    fisica recebe. O terceiro soma no atrito seco da junta.
     """
     has_thermal = ~np.isnan(p.thermal_resistance)
     # Resistencia do cobre com a temperatura: R(T) = R20 * (1 + alpha20 * (T - 20 degC))
@@ -384,21 +400,29 @@ def electrical_step(
     voc = np.interp(fraction, p.curve_x, p.curve_v)
 
     everyone = np.ones(duty.shape, dtype=bool)
-    v_bus, _, _ = solve_bus_batch(p, r_motor, voc, duty, omega, everyone)
+    v_bus, _, _, _ = solve_bus_batch(p, r_motor, voc, duty, omega, everyone)
     # Subtensao: as pontes cujo limiar ficou acima do barramento desligam neste
     # passo e o barramento e resolvido de novo (mesma leitura de sim/run.py). Num
     # mundo sem desligamento a segunda solucao e identica a primeira.
     tripped = v_bus[:, None] < p.driver_undervoltage
     enabled = ~tripped
-    v_bus, current, clamped = solve_bus_batch(p, r_motor, voc, duty, omega, enabled)
+    v_bus, current, clamped, dead = solve_bus_batch(p, r_motor, voc, duty, omega, enabled)
 
     d = np.where(enabled, np.clip(duty, -1.0, 1.0), 0.0)
     battery_current = p.fixed_current + np.sum(d * current, axis=1)
-    free = enabled & ~clamped
+    free = enabled & ~clamped & ~dead
     rt = r_motor + p.driver_resistance
     damping = np.where(free, p.kt * p.ke / rt, 0.0)
-    em_torque = p.kt * current
-    torque_at_rest = np.where(free, em_torque + damping * omega, em_torque)
+    motor_torque = p.kt * current
+    torque_at_rest = np.where(free, motor_torque + damping * omega, motor_torque)
+    # Perda da caixa quando a carga empurra o motor (cabecalho de power/bus.py).
+    driven = (current * omega < 0) & (np.abs(omega) > REST_SPEED)
+    extra = np.where(driven, np.maximum(p.ke**2 / p.kt - p.kt, 0.0), 0.0)
+    rest_current = np.where(free, current + p.ke * omega / rt, current)
+    with_motion = rest_current * omega >= 0
+    damping = damping + np.where(free, extra * p.ke / rt, 0.0)
+    torque_at_rest = torque_at_rest + np.where(with_motion, extra * rest_current, 0.0)
+    gear_friction = np.where(with_motion, 0.0, extra * np.abs(rest_current))
 
     s.flags |= np.where(tripped.any(axis=1), FLAG_UNDERVOLTAGE, 0).astype(np.int32)
     s.flags |= np.where(clamped.any(axis=1), FLAG_CURRENT_LIMITED, 0).astype(np.int32)
@@ -419,9 +443,9 @@ def electrical_step(
     s.bus_voltage = v_bus
     s.battery_current = battery_current
     s.motor_current = current
-    s.em_torque = em_torque
+    s.em_torque = motor_torque + extra * current + gear_friction * np.sign(omega)
     s.omega = omega.copy()
-    return torque_at_rest, damping
+    return torque_at_rest, damping, gear_friction
 
 
 # --- a mesma conta em kernel Warp -------------------------------------------------
@@ -450,48 +474,81 @@ if wp is not None:
         ke: wp.array2d(dtype=wp.float64),
         i_lim: wp.array2d(dtype=wp.float64),
         enabled: wp.array2d(dtype=wp.int32),
-        clamped: wp.array2d(dtype=wp.int32),
+        regime: wp.array2d(dtype=wp.int32),
         current: wp.array2d(dtype=wp.float64),
     ) -> wp.float64:
         """solve_bus de um mundo. `duty` ja vem limitado a [-1, 1]. Escreve
-        `current` e `clamped`; devolve a tensao do barramento."""
+        `current` e `regime` (0 livre, 1 no limite do driver, 2 na zona morta); devolve a
+        tensao do barramento."""
         n = duty.shape[1]
         zero = wp.float64(0.0)
         one = wp.float64(1.0)
+        low = zero
+        high = zero
+        # No Warp, int() declara variavel mutavel.
+        has_low = int(0)  # noqa: RUF046, UP018
+        has_high = int(0)  # noqa: RUF046, UP018
+        for j in range(n):
+            if enabled[w, j] != 0 and duty[w, j] != zero:
+                top = v_drop[w, j] + (r_motor[w, j] + r_drv[w, j]) * i_lim[w, j]
+                for k in range(4):
+                    level = top
+                    if k == 1 or k == 2:
+                        level = v_drop[w, j]
+                    if k < 2:
+                        level = -level
+                    x = (ke[w, j] * omega[w, j] + level) / duty[w, j]
+                    if not wp.isfinite(x):
+                        continue
+                    total = fixed
+                    for i in range(n):
+                        if enabled[w, i] != 0:
+                            e = duty[w, i] * x - ke[w, i] * omega[w, i]
+                            rt = r_motor[w, i] + r_drv[w, i]
+                            cur = wp.clamp((wp.abs(e) - v_drop[w, i]) / rt, zero, i_lim[w, i])
+                            total += duty[w, i] * _sign(e) * cur
+                    if x - voc + r_int * total <= zero:
+                        if has_low == 0 or x > low:
+                            low = x
+                        has_low = 1
+                    else:
+                        if has_high == 0 or x < high:
+                            high = x
+                        has_high = 1
+        probe = zero
+        if has_low != 0 and has_high != 0:
+            probe = (low + high) / wp.float64(2.0)
+        elif has_low != 0:
+            probe = low + one
+        elif has_high != 0:
+            probe = high - one
+
+        s_back = zero
+        s_d2 = zero
+        s_clamp = zero
         for i in range(n):
-            clamped[w, i] = 0
             current[w, i] = zero
-        v_bus = zero
-        for _it in range(n + 1):
-            s_back = zero
-            s_d2 = zero
-            s_clamp = zero
-            for i in range(n):
-                if enabled[w, i] != 0:
-                    d = duty[w, i]
-                    if clamped[w, i] != 0:
-                        s_clamp += d * current[w, i]
-                    else:
-                        rt = r_motor[w, i] + r_drv[w, i]
-                        back = ke[w, i] * omega[w, i] + v_drop[w, i] * _sign(d)
-                        s_back += d * back / rt
-                        s_d2 += d * d / rt
-            v_bus = (voc - r_int * (fixed - s_back + s_clamp)) / (one + r_int * s_d2)
-            n_over = int(0)  # noqa: RUF046, UP018 - no Warp, int() declara variavel mutavel
-            for i in range(n):
-                if enabled[w, i] != 0 and clamped[w, i] == 0:
-                    d = duty[w, i]
-                    rt = r_motor[w, i] + r_drv[w, i]
-                    back = ke[w, i] * omega[w, i] + v_drop[w, i] * _sign(d)
-                    cur = (d * v_bus - back) / rt
-                    if wp.abs(cur) > i_lim[w, i]:
-                        clamped[w, i] = 1
-                        current[w, i] = _sign(cur) * i_lim[w, i]
-                        n_over += 1
-                    else:
-                        current[w, i] = cur
-            if n_over == 0:
-                break
+            regime[w, i] = 0
+            if enabled[w, i] != 0:
+                d = duty[w, i]
+                rt = r_motor[w, i] + r_drv[w, i]
+                e = d * probe - ke[w, i] * omega[w, i]
+                if wp.abs(e) > v_drop[w, i] + rt * i_lim[w, i]:
+                    regime[w, i] = 1
+                    current[w, i] = _sign(e) * i_lim[w, i]
+                    s_clamp += d * current[w, i]
+                elif wp.abs(e) > v_drop[w, i] or v_drop[w, i] == zero:
+                    s_back += d * (ke[w, i] * omega[w, i] + v_drop[w, i] * _sign(e)) / rt
+                    s_d2 += d * d / rt
+                else:
+                    regime[w, i] = 2
+        v_bus = (voc - r_int * (fixed - s_back + s_clamp)) / (one + r_int * s_d2)
+        for i in range(n):
+            if enabled[w, i] != 0 and regime[w, i] == 0:
+                d = duty[w, i]
+                emf = ke[w, i] * omega[w, i]
+                back = emf + v_drop[w, i] * _sign(d * probe - emf)
+                current[w, i] = (d * v_bus - back) / (r_motor[w, i] + r_drv[w, i])
         return v_bus
 
     @wp.kernel
@@ -518,6 +575,7 @@ if wp is not None:
         capacity: wp.array(dtype=wp.float64),
         max_discharge: wp.array(dtype=wp.float64),
         fixed: wp.array(dtype=wp.float64),
+        dry_friction: wp.array2d(dtype=wp.float64),
         duty_in: wp.array2d(dtype=wp.float64),
         qvel: wp.array2d(dtype=float),
         # estado
@@ -535,10 +593,11 @@ if wp is not None:
         duty: wp.array2d(dtype=wp.float64),
         r_motor: wp.array2d(dtype=wp.float64),
         enabled: wp.array2d(dtype=wp.int32),
-        clamped: wp.array2d(dtype=wp.int32),
+        regime: wp.array2d(dtype=wp.int32),
         # o que a fisica recebe
         ctrl: wp.array2d(dtype=float),
         dof_damping: wp.array2d(dtype=float),
+        dof_frictionloss: wp.array2d(dtype=float),
     ):
         """electrical_step (acima) para o mundo `w`, na mesma ordem de contas."""
         w = wp.tid()
@@ -583,7 +642,7 @@ if wp is not None:
             ke,
             i_lim,
             enabled,
-            clamped,
+            regime,
             motor_current,
         )
         n_tripped = int(0)  # noqa: RUF046, UP018 - idem
@@ -606,7 +665,7 @@ if wp is not None:
                 ke,
                 i_lim,
                 enabled,
-                clamped,
+                regime,
                 motor_current,
             )
 
@@ -618,15 +677,30 @@ if wp is not None:
                 d = zero
             i_bat += d * cur
             torque = kt[w, i] * cur
-            em_torque[w, i] = torque
+            extra = zero
+            if cur * omega[w, i] < zero and wp.abs(omega[w, i]) > wp.float64(REST_SPEED):
+                extra = wp.max(ke[w, i] * ke[w, i] / kt[w, i] - kt[w, i], zero)
+            rest_current = cur
             damping = zero
-            if enabled[w, i] != 0 and clamped[w, i] == 0:
-                damping = kt[w, i] * ke[w, i] / (r_motor[w, i] + r_drv[w, i])
+            gear_damping = zero
+            if enabled[w, i] != 0 and regime[w, i] == 0:
+                back = ke[w, i] / (r_motor[w, i] + r_drv[w, i])
+                damping = kt[w, i] * back
+                gear_damping = extra * back
+                rest_current = cur + back * omega[w, i]
             else:
-                if clamped[w, i] != 0:
+                if regime[w, i] == 1:
                     flags[w] = flags[w] | 2
-            ctrl[w, act[i]] = wp.float32(torque + damping * omega[w, i])
-            dof_damping[w, dof[i]] = wp.float32(damping)
+            at_rest = torque + damping * omega[w, i]
+            gear = zero
+            if rest_current * omega[w, i] >= zero:
+                at_rest += extra * rest_current
+            else:
+                gear = extra * wp.abs(rest_current)
+            em_torque[w, i] = torque + extra * cur + gear * _sign(omega[w, i])
+            ctrl[w, act[i]] = wp.float32(at_rest)
+            dof_damping[w, dof[i]] = wp.float32(damping + gear_damping)
+            dof_frictionloss[w, dof[i]] = wp.float32(dry_friction[w, i] + gear)
             if has_thermal[w, i] != 0:
                 t_inf = ambient + r_motor[w, i] * cur * cur * rth[w, i]
                 decay = wp.exp(-dt / (rth[w, i] * cth[w, i]))
@@ -637,6 +711,14 @@ if wp is not None:
         energy[w] = energy[w] + voc * i_bat * dt
         bus_voltage[w] = v_bus
         battery_current[w] = i_bat
+
+
+def _dry_friction(p: WorldParams, dofs: np.ndarray) -> np.ndarray:
+    """Atrito seco das juntas acionadas (Kt * I0, robot/compile.py), (N, motores).
+    Zero quando os parametros nao vem de um robo compilado (so a parte eletrica)."""
+    if "dof_frictionloss" not in p.model_fields:
+        return np.zeros((p.n_worlds, p.n_motors))
+    return p.model_fields["dof_frictionloss"][:, dofs].astype(float)
 
 
 class _WarpElectrical:
@@ -674,6 +756,7 @@ class _WarpElectrical:
             arr(p.battery_capacity),
             arr(p.battery_max_discharge),
             arr(p.fixed_current),
+            arr(_dry_friction(p, dofs)),
         ]
         self.duty_in = zeros((n, m))
         self.consumed = zeros(n)
@@ -707,7 +790,7 @@ class _WarpElectrical:
             a.zero_()
         self.temperature.fill_(self.p.ambient)
 
-    def launch(self, qvel, ctrl, dof_damping) -> None:
+    def launch(self, qvel, ctrl, dof_damping, dof_frictionloss) -> None:
         wp.launch(
             _electrical_kernel,
             dim=self.p.n_worlds,
@@ -733,6 +816,7 @@ class _WarpElectrical:
                 *self.scratch,
                 ctrl,
                 dof_damping,
+                dof_frictionloss,
             ],
             device=self.device,
         )
@@ -758,7 +842,7 @@ def electrical_step_warp(
     omega: np.ndarray,
     dt: float,
     device: str = "cpu",
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """`electrical_step` feito pelo kernel Warp, com a mesma assinatura. Existe
     para o teste que aceita a segunda implementacao: mesma entrada, mesma saida.
 
@@ -780,13 +864,15 @@ def electrical_step_warp(
     qvel = wp.array(np.ascontiguousarray(omega, dtype=np.float32), dtype=float, device=device)
     ctrl = wp.zeros((n, m), dtype=float, device=device)
     damping = wp.zeros((n, m), dtype=float, device=device)
-    e.launch(qvel, ctrl, damping)
+    friction = wp.zeros((n, m), dtype=float, device=device)
+    e.launch(qvel, ctrl, damping, friction)
     raw = e.raw()
     s.consumed, s.energy, s.temperature = raw["consumed"], raw["energy"], raw["temperature"]
     s.bus_voltage, s.battery_current = raw["bus_voltage"], raw["battery_current"]
     s.motor_current, s.em_torque = raw["motor_current"], raw["em_torque"]
     s.omega, s.flags = raw["omega"], raw["flags"]
-    return ctrl.numpy().astype(float), damping.numpy().astype(float)
+    gear = friction.numpy().astype(float) - _dry_friction(p, index)
+    return ctrl.numpy().astype(float), damping.numpy().astype(float), gear
 
 
 # --- estado lido do lote ----------------------------------------------------------
@@ -809,7 +895,7 @@ class BatchState:
     bus_voltage: np.ndarray
     battery_current: np.ndarray
     motor_current: np.ndarray
-    motor_torque: np.ndarray  # torque eletromagnetico Kt * I
+    motor_torque: np.ndarray  # torque do motor no eixo de saida (power/bus.py)
     motor_speed: np.ndarray  # velocidade usada na ultima solucao eletrica
     wheel_speed: np.ndarray  # velocidade das juntas acionadas agora (depois do passo)
     winding_temperature: np.ndarray  # nan onde o motor nao tem dados termicos
@@ -826,8 +912,9 @@ class BatchState:
 
 def _root_up_axis(quat: np.ndarray) -> np.ndarray:
     """Terceira coluna da matriz de rotacao de um quaternio unitario (w, x, y, z):
-    o eixo z do corpo no mundo. Da formula de Rodrigues em quaternios (Shuster,
-    "A Survey of Attitude Representations", 1993, eq. 158)."""
+    o eixo z do corpo no mundo, isto e, o produto q (0, 0, 1) q* escrito por
+    extenso. Conferido contra o mju_quat2Mat do MuJoCo e contra giros de 90 graus
+    em tests/test_batch_reference.py."""
     w, x, y, z = quat[:, 0], quat[:, 1], quat[:, 2], quat[:, 3]
     return np.stack([2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)], axis=1)
 
@@ -939,7 +1026,6 @@ class _MujocoEngine:
             model = copy.copy(sim.compiled.model)
             for name in MODEL_FIELDS:
                 getattr(model, name)[...] = p.model_fields[name][w]
-            # sim/run.py pode ter deixado o amortecimento do ultimo passo no modelo.
             model.dof_damping[sim.dofs] = 0.0
             self.models.append(model)
         self.datas = [mujoco.MjData(m) for m in self.models]
@@ -949,6 +1035,7 @@ class _MujocoEngine:
         )
         bounds = np.linspace(0, sim.n_worlds, self.threads + 1).astype(int)
         self.chunks = [(a, b) for a, b in itertools.pairwise(bounds) if b > a]
+        self.dry_friction = _dry_friction(p, sim.dofs)
         self.state = ElectricalState.initial(p)
 
     def reset(self) -> None:
@@ -957,24 +1044,28 @@ class _MujocoEngine:
             model.dof_damping[self.sim.dofs] = 0.0
         self.state = ElectricalState.initial(self.sim.worlds)
 
-    def _advance_chunk(self, lo: int, hi: int, torque: np.ndarray, damping: np.ndarray) -> None:
+    def _advance_chunk(
+        self, lo: int, hi: int, torque: np.ndarray, damping: np.ndarray, friction: np.ndarray
+    ) -> None:
         dofs, acts = self.sim.dofs, self.sim.acts
         for w in range(lo, hi):
             model, data = self.models[w], self.datas[w]
             data.ctrl[acts] = torque[w]
             model.dof_damping[dofs] = damping[w]
+            model.dof_frictionloss[dofs] = friction[w]
             mujoco.mj_step(model, data)
 
     def advance(self, duty: np.ndarray) -> None:
         sim = self.sim
         for _ in range(sim.substeps):
             omega = np.stack([d.qvel[sim.dofs] for d in self.datas])
-            torque, damping = electrical_step(sim.worlds, self.state, duty, omega, sim.dt)
+            torque, damping, gear = electrical_step(sim.worlds, self.state, duty, omega, sim.dt)
+            friction = self.dry_friction + gear
             if self.pool is None:
-                self._advance_chunk(0, sim.n_worlds, torque, damping)
+                self._advance_chunk(0, sim.n_worlds, torque, damping, friction)
             else:
                 jobs = [
-                    self.pool.submit(self._advance_chunk, lo, hi, torque, damping)
+                    self.pool.submit(self._advance_chunk, lo, hi, torque, damping, friction)
                     for lo, hi in self.chunks
                 ]
                 for job in jobs:
@@ -1014,6 +1105,10 @@ class _WarpEngine:
         n = sim.n_worlds
         mjm = copy.copy(sim.compiled.model)
         mjm.dof_damping[sim.dofs] = 0.0
+        # O MuJoCo Warp reserva espaco so para as juntas que tem atrito seco aqui, e a
+        # perda da caixa (power/bus.py) pode dar atrito depois a quem comeca com zero.
+        # O valor certo de cada mundo entra logo abaixo e a cada passo.
+        mjm.dof_frictionloss[sim.dofs] = np.maximum(mjm.dof_frictionloss[sim.dofs], 1e-9)
         mjd = mujoco.MjData(mjm)
         mujoco.mj_forward(mjm, mjd)
         # Memoria de contato e de restricao por mundo. O padrao e o dobro do que o
@@ -1064,7 +1159,9 @@ class _WarpEngine:
         )
 
     def _one_step(self) -> None:
-        self.electrical.launch(self.data.qvel, self.data.ctrl, self.model.dof_damping)
+        self.electrical.launch(
+            self.data.qvel, self.data.ctrl, self.model.dof_damping, self.model.dof_frictionloss
+        )
         mjw.step(self.model, self.data)
 
     def reset(self) -> None:

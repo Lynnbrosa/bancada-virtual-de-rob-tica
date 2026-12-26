@@ -18,10 +18,13 @@ equivalente Kt * Ke / R vezes dt, dividido pela inercia da roda, passa de 2.
 Por isso o torque e entregue ao MuJoCo em duas partes: a parte constante no
 passo como comando do atuador, e a parte proporcional a velocidade como
 amortecimento da junta, que o integrador implicitfast trata de forma implicita.
+A perda da caixa quando a carga empurra o motor entra nessas duas partes e no
+atrito seco da junta (power/bus.py).
 """
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -70,7 +73,7 @@ class Trace:
     bus_voltage: np.ndarray
     battery_current: np.ndarray
     motor_current: np.ndarray  # (passos, motores)
-    motor_torque: np.ndarray  # torque eletromagnetico Kt * I
+    motor_torque: np.ndarray  # torque do motor no eixo de saida (power/bus.py, em_torque)
     motor_speed: np.ndarray
     winding_temperature: np.ndarray  # nan onde o motor nao tem dados termicos
     consumed_charge: np.ndarray  # C
@@ -91,7 +94,8 @@ def run(
     fixed_current: float = 0.0,
     observer: Observer | None = None,
 ) -> Trace:
-    model = compiled.model
+    # Copia: o laco reescreve amortecimento e atrito das juntas acionadas a cada passo.
+    model = copy.copy(compiled.model)
     data = mujoco.MjData(model)
     dt = float(model.opt.timestep)
     steps = round(duration / dt)
@@ -111,6 +115,7 @@ def run(
     )
     battery = battery_model(compiled.battery)
     dofs = np.array([m.dof for m in compiled.motors])
+    dry_friction = model.dof_frictionloss[dofs].copy()  # Kt * I0 (robot/compile.py)
     act = np.array([m.actuator_id for m in compiled.motors])
 
     nodes: list[ThermalNode | None] = []
@@ -194,6 +199,7 @@ def run(
 
         data.ctrl[act] = sol.torque_at_rest
         model.dof_damping[dofs] = sol.damping
+        model.dof_frictionloss[dofs] = dry_friction + sol.gear_friction
         if fluid.active:
             drag_limited |= fluid.apply(model, data).drag_limited
         mujoco.mj_step(model, data)
@@ -240,6 +246,9 @@ def run(
             "driver_undervoltage": undervoltage,
             "driver_current_limited": current_limited,
             "battery_over_max_discharge": bool(over_discharge),
+            # A carga pedida passou da capacidade. O laco segue com a tensao do fim da
+            # curva, entao o que vem depois do esvaziamento nao vale.
+            "battery_depleted": bool(consumed >= battery.capacity),
             # Piso com modelo nao validado contra ensaio (areia, lama).
             "world_approximate": compiled.world is not None and compiled.world.approximate,
             # Arrasto explicito cortado para nao inverter a velocidade: resultado

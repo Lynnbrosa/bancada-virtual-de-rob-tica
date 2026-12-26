@@ -6,6 +6,7 @@ import pytest
 
 from bancada.io import load_mission, load_robot, load_scenario
 from bancada.parts import load_library
+from bancada.parts.geometry import envelope_center
 from bancada.power import derive_motor_constants
 from bancada.verdict import Status, assess
 from tests.examples import EXAMPLES, ROOT, load_script
@@ -93,9 +94,15 @@ def test_shoulder_torque_at_full_reach_matches_the_lever_arm_formula(script):
     motor = compiled.motors[0].part
     g = compiled.scenario.gravity
     upper, fore = 0.200, 0.200  # comprimento do braco e do antebraco (m)
+    # Motor do cotovelo: origem 7 mm abaixo da junta (o eixo de saida e excentrico) e
+    # Y da peca para baixo; o centro do corpo desce ou sobe com ele.
+    mount = next(m for m in robot.mounts if m.name == "motor_cotovelo")
+    shoulder_z = next(b for b in robot.bodies if b.name == "ombro").pose.xyz[2]
+    lever = mount.pose.xyz[2] - envelope_center(motor.envelope)[1] - shoulder_z
     moment = g * (
         mass["braco"] * upper / 2
-        + (mass["cotovelo"] + motor.mass.si) * upper  # cubo e motor do cotovelo
+        + mass["cotovelo"] * upper
+        + motor.mass.si * lever
         + mass["antebraco"] * (upper + fore / 2)
         + (mass["ponta"] + mass["carga"]) * (upper + fore)
     )
@@ -106,12 +113,12 @@ def test_shoulder_torque_at_full_reach_matches_the_lever_arm_formula(script):
     assert data.body("ponta").xpos[0] == pytest.approx(upper + fore, abs=1e-9)
     shoulder = compiled.motors[1].dof
     assert abs(data.qfrc_bias[shoulder]) == pytest.approx(moment, rel=1e-9)
-    assert moment == pytest.approx(1.0689, rel=1e-3)
+    assert moment == pytest.approx(1.0551, rel=1e-3)
     # O que o README diz: no alcance maximo o ombro passa do torque de carga
     # continua da peca (0,98 N.m) e fica abaixo do torque de motor travado.
     assert motor.max_continuous_torque.si < moment < motor.stall_torque.si
     # O motor substituto no cotovelo responde por mais de um terco desse torque.
-    assert g * motor.mass.si * upper / moment > 1 / 3
+    assert g * motor.mass.si * lever / moment > 1 / 3
 
 
 def test_verdicts_that_assume_a_vehicle_are_not_evaluated_for_the_arm():
@@ -127,8 +134,9 @@ def test_verdicts_that_assume_a_vehicle_are_not_evaluated_for_the_arm():
     )
     by_id = {v.test_id: v for v in assessment.verdicts}
     judged = {k for k, v in by_id.items() if v.status is not Status.NAO_AVALIADO}
-    assert judged == {"custo", "peso"}
-    assert by_id["custo"].status is Status.PASSA
+    assert judged == {"peso"}
+    # Ha peca sem preco na biblioteca: o total conhecido e so um piso, e nao da veredito.
+    assert "sem preço" in by_id["custo"].explanation
     assert by_id["peso"].status is Status.PASSA
     # 650 g de estrutura (com a carga de 100 g) mais 3 motores, 2 drivers e a bateria.
     assert by_id["peso"].demand == pytest.approx(0.650 + 3 * 0.205 + 2 * 0.018 + 0.166)

@@ -59,6 +59,7 @@ def simulate_nominal(
     mission: Mission,
     *,
     base_dir: Path | None = None,
+    scenario_dir: Path | None = None,
     incline: bool = True,
 ) -> SimCheck:
     if not isinstance(scenario.world, Ramp):
@@ -68,11 +69,13 @@ def simulate_nominal(
         # Subida de rampa e caso analitico de veiculo nao valem para robo sem rodas.
         raise ValueError(f"a conferencia na simulacao so existe para veiculo com rodas. {why}")
     loaded = with_payload(robot, mission)
-    climbed, trace, compiled = climb(loaded, library, scenario, mission.slope, base_dir)
+    climbed, trace, compiled = climb(
+        loaded, library, scenario, mission.slope, base_dir, scenario_dir
+    )
     case = vehicle_case(compiled)
     expected = cruise(case, mission.slope)
     last = trace.time >= trace.time[-1] - 1.0
-    rows = []
+    rows, notes = [], list(trace.notes)
     if expected.feasible:
         rows = [
             CheckRow(
@@ -97,20 +100,33 @@ def simulate_nominal(
                 float(trace.battery_current[last].mean()),
             ),
         ]
-    if incline:
-        limit = max_incline(case).angle
-        simulated = max_incline_sim(
-            loaded,
-            library,
-            scenario,
-            lo=0.8 * limit,
-            hi=min(1.2 * limit, math.radians(89)),
-            tolerance=math.radians(0.1),
-            base_dir=base_dir,
+    limit = max_incline(case).angle
+    if incline and limit <= 0:
+        notes.append(
+            "inclinação máxima sem conferência: pelo cálculo analítico o robô não sobe nada"
         )
-        rows.append(
-            CheckRow("Inclinação máxima", "°", math.degrees(limit), math.degrees(simulated))
-        )
+    elif incline:
+        try:
+            simulated = max_incline_sim(
+                loaded,
+                library,
+                scenario,
+                lo=0.8 * limit,
+                hi=min(1.2 * limit, math.radians(89)),
+                tolerance=math.radians(0.1),
+                base_dir=base_dir,
+                scenario_dir=scenario_dir,
+            )
+        except RuntimeError as exc:
+            # O limite simulado esta a mais de 20% do analitico: nao ha numero a mostrar.
+            notes.append(
+                "inclinação máxima sem conferência: a simulação discorda do valor analítico "
+                f"({math.degrees(limit):.1f}°) em mais de 20% ({exc})".replace(".", ",", 1)
+            )
+        else:
+            rows.append(
+                CheckRow("Inclinação máxima", "°", math.degrees(limit), math.degrees(simulated))
+            )
     step = slice(None, None, PLOT_STRIDE)
     return SimCheck(
         slope=mission.slope,
@@ -122,5 +138,5 @@ def simulate_nominal(
         bus_voltage=trace.bus_voltage[step],
         motor_current=trace.motor_current[step].mean(axis=1),
         flags=dict(trace.flags),
-        notes=list(trace.notes),
+        notes=notes,
     )

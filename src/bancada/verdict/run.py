@@ -12,7 +12,7 @@ Convencoes (do projeto, nao numeros fisicos):
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +34,10 @@ ELASTICITY_STEP = 0.01
 RELEVANT_ELASTICITY = 0.05
 # Elasticidade minima para a peca dona do parametro ser apontada como gargalo.
 BOTTLENECK_ELASTICITY = 0.2
+# Parte minima da incerteza para um parametro contar como relevante mesmo com
+# elasticidade nula no ponto nominal. Correlacao ao quadrado entre n sorteios
+# independentes tem media 1/n, entao o limiar sobe com poucas amostras (10/n).
+RELEVANT_SHARE = 0.10
 MAX_DRIVERS = 5
 MAX_SUGGESTIONS = 3
 
@@ -63,6 +67,16 @@ def _status(margin: float, p05: float) -> Status:
     if margin < LOW_MARGIN or p05 < 0:
         return Status.MARGEM_BAIXA
     return Status.PASSA
+
+
+def _near_limit(failing: int, samples: int) -> bool:
+    """A fracao real de amostras que nao passam pode estar dos dois lados de 5%?
+
+    Intervalo de 95% de Wilson para uma proporcao (Wilson, 1927): p0 fica dentro dele
+    quando |k/n - p0| <= z * raiz(p0 * (1 - p0) / n).
+    """
+    limit = 0.05
+    return abs(failing / samples - limit) <= 1.96 * math.sqrt(limit * (1 - limit) / samples)
 
 
 def _worst(confidences: list[Confidence]) -> Confidence | None:
@@ -111,13 +125,7 @@ def _suggestions(
             m.model_copy(update={"part": other.id}) if m.part == part_id else m
             for m in design.robot.mounts
         ]
-        swapped = Design(
-            design.robot.model_copy(update={"mounts": mounts}),
-            design.library,
-            design.scenario,
-            design.mission,
-            design.base_dir,
-        )
+        swapped = replace(design, robot=design.robot.model_copy(update={"mounts": mounts}))
         try:
             ratios = _ratios(evaluate(swapped)[0])
         except (CompileError, ValueError):
@@ -165,8 +173,10 @@ def assess(
     samples: int = 500,
     seed: int = 0,
     base_dir: Path | None = None,
+    scenario_dir: Path | None = None,
 ) -> Assessment:
-    design = Design(robot, library, scenario, mission, base_dir)
+    """`base_dir` e a pasta do robo; `scenario_dir`, a do arquivo do cenario."""
+    design = Design(robot, library, scenario, mission, base_dir, scenario_dir)
     metrics, bom = evaluate(design)
     nominal = _ratios(metrics)
     params = sampling.parameters(robot, library, scenario)
@@ -174,7 +184,7 @@ def assess(
 
     def ratios_with(factors: np.ndarray) -> np.ndarray:
         lib, scn = sampling.apply(library, scenario, dict(zip(keys, factors, strict=True)))
-        return _ratios(evaluate(Design(robot, lib, scn, mission, base_dir))[0])
+        return _ratios(evaluate(replace(design, library=lib, scenario=scn))[0])
 
     # Monte Carlo.
     factors = sampling.draw(params, samples, seed)
@@ -221,6 +231,8 @@ def assess(
                 "ou rampa seca e não vê cano, água, lama, terreno nem degraus. Use a simulação "
                 "completa desse mundo para avaliar."
             )
+            # Os numeros vieram do modelo de piso plano ou rampa: nao valem nem como dado.
+            base.update(capacity=None, demand=None, notes=[])
             verdicts.append(Verdict(status=Status.NAO_AVALIADO, explanation=reason, **base))
             continue
         if math.isnan(nominal[t]):
@@ -232,9 +244,30 @@ def assess(
 
         margin = float(nominal[t] - 1)
         finite = margins[np.isfinite(margins)]
+        if len(finite) == 0:
+            reason = (
+                f"{metric.explanation} Nenhuma amostra do Monte Carlo pôde ser avaliada: sem "
+                "faixa de confiança não há veredito."
+            ).strip()
+            verdicts.append(Verdict(status=Status.NAO_AVALIADO, explanation=reason, **base))
+            continue
         p05, p95 = (float(x) for x in np.percentile(finite, [5, 95]))
         shares = _variance_share(log_factors[valid], margins)
         order = np.argsort(-np.abs(elasticity[:, t]))
+        moves = np.abs(elasticity[:, t]) >= RELEVANT_ELASTICITY
+        # A elasticidade so ve o ponto nominal. Um parametro pode mexe-lo pouco e ainda
+        # assim mandar em boa parte das amostras: porque a tolerancia dele e larga, ou
+        # porque o ponto nominal esta perto da quina entre dois limites (por exemplo
+        # tracao e torque). Ele entra na lista e na confianca.
+        hidden = ~moves & (shares >= max(RELEVANT_SHARE, 10 / len(finite)))
+        listed = [j for j in order if moves[j]][: MAX_DRIVERS - min(hidden.sum(), MAX_DRIVERS - 1)]
+        listed += sorted(np.flatnonzero(hidden), key=lambda j: -shares[j])
+        if hidden.any():
+            base["notes"].append(
+                "Há parâmetro que quase não mexe o valor nominal mas explica boa parte da "
+                "incerteza (está na lista, com efeito perto de zero). A peça apontada como "
+                "gargalo vale para o ponto nominal, não para toda a faixa."
+            )
         drivers = [
             Driver(
                 owner=params[j].owner,
@@ -243,14 +276,9 @@ def assess(
                 elasticity=float(elasticity[j, t]),
                 variance_share=float(shares[j]),
             )
-            for j in order[:MAX_DRIVERS]
-            if abs(elasticity[j, t]) >= RELEVANT_ELASTICITY
+            for j in listed[:MAX_DRIVERS]
         ]
-        relevant = [
-            params[j].confidence
-            for j in range(len(params))
-            if abs(elasticity[j, t]) >= RELEVANT_ELASTICITY
-        ]
+        relevant = [params[j].confidence for j in range(len(params)) if moves[j] or hidden[j]]
         bottleneck = metric.bottleneck
         if (
             bottleneck is None
@@ -260,6 +288,15 @@ def assess(
         ):
             bottleneck = drivers[0].owner
         status = _status(margin, p05)
+        failing = int((finite < 0).sum())
+        if margin >= LOW_MARGIN and _near_limit(failing, len(finite)):
+            base["notes"].append(
+                f"São poucas amostras ({len(finite)}) para afirmar que menos de 5% não passam."
+                if failing == 0
+                else f"Na fronteira entre passa e margem baixa: {failing} de {len(finite)} "
+                "amostras não passam, e o limite é 5%. Com outra semente o veredito pode mudar; "
+                "aumente o número de amostras para decidir."
+            )
         suggestions = []
         if status in (Status.NAO_PASSA, Status.MARGEM_BAIXA) and bottleneck is not None:
             suggestions = _suggestions(design, t, margin, nominal, bottleneck)

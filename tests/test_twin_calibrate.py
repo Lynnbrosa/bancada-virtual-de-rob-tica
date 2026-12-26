@@ -13,6 +13,7 @@ TOLERANCIA PUBLICADA: 3% em cada parametro. Medido no desenvolvimento (5 semente
 de ruido): atrito ate 0,07%, resistencia interna ate 0,26%, inercia ate 0,58%.
 """
 
+import dataclasses
 from datetime import date
 from pathlib import Path
 
@@ -186,7 +187,9 @@ def test_gentle_driving_identifies_the_battery_but_not_the_friction():
     times = np.arange(0, 1.5 + 1e-9, 1 / RATE)
 
     def duty(t):
-        return np.full(4, 0.3 + 0.2 * (int(t / 0.3) % 2) if t >= 0.1 - 1e-9 else 0.0)
+        # So degraus para cima: ao reduzir o comando, a perda da caixa do motor ficticio
+        # (rendimento de 19%) freia tanto que o pneu patina e mostra o atrito.
+        return np.full(4, 0.3 + 0.05 * int(t / 0.3) if t >= 0.1 - 1e-9 else 0.0)
 
     truth = simulate_telemetry(robot, true_library, scenario, times, duty)
     assert not truth.trace.flags["driver_current_limited"]
@@ -252,6 +255,13 @@ def test_synthetic_telemetry_never_becomes_a_measured_value(calibrated, tmp_path
     result, _ = calibrated
     with pytest.raises(ProposalError, match="sintética"):
         propose(result, _files(tmp_path))
+
+
+def test_telemetry_of_undeclared_origin_never_becomes_a_measured_value(calibrated, tmp_path):
+    # Um CSV sem a linha "# origem:" tem origem desconhecida: pode ser saida de simulador.
+    result = dataclasses.replace(calibrated[0], telemetry_origin="desconhecida")
+    with pytest.raises(ProposalError, match="origem"):
+        propose(result, _files(tmp_path), allow_synthetic=True)
 
 
 def test_library_proposal_validates_and_leaves_the_original_alone(calibrated, tmp_path):

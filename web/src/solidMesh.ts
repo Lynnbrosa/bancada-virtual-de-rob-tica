@@ -27,14 +27,14 @@ export interface SolidMeshes {
 const EMPTY: SolidMeshes = { byBody: new Map(), errors: {}, points: null };
 const NO_SOLIDS: SolidMeshes = { byBody: new Map(), errors: {}, points: {} };
 
-export function useSolidMeshes(robot: Robot | undefined): SolidMeshes {
+export function useSolidMeshes(robot: Robot | undefined, project: string | undefined): SolidMeshes {
   // So o que muda a forma entra na chave: mover um corpo nao refaz a malha.
   const key = useMemo(() => {
     const solids = (robot?.bodies ?? [])
       .filter((b) => b.geometry.shape === "solido")
       .map((b) => [b.name, b.geometry.piece ?? ""]);
-    return solids.length > 0 ? JSON.stringify([solids, robot?.pieces ?? {}]) : "";
-  }, [robot]);
+    return solids.length > 0 ? JSON.stringify([solids, robot?.pieces ?? {}, project ?? ""]) : "";
+  }, [robot, project]);
   const [meshes, setMeshes] = useState<SolidMeshes>(EMPTY);
 
   useEffect(() => {
@@ -45,7 +45,7 @@ export function useSolidMeshes(robot: Robot | undefined): SolidMeshes {
     const abort = new AbortController();
     const made: THREE.BufferGeometry[] = [];
     api
-      .meshes(robot, abort.signal)
+      .meshes(robot, project, abort.signal)
       .then((reply) => {
         const byPiece = new Map<string, THREE.BufferGeometry>();
         for (const [piece, mesh] of Object.entries(reply.meshes)) {

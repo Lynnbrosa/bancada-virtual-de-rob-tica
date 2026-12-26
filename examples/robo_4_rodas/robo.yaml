@@ -32,13 +32,15 @@ joints:
   - {name: eixo_te, type: hinge, parent: chassi, child: roda_te, axis: [0, 0, 1]}
   - {name: eixo_td, type: hinge, parent: chassi, child: roda_td, axis: [0, 0, 1]}
 mounts:
+  # A pose e a da origem da peca. No motor ela e a face da flange, e o eixo de saida
+  # fica 7 mm fora do centro: por isso z = 38 mm deixa o eixo na altura da roda.
   - {name: bateria, part: generico.lipo-3s-2200mah-30c, body: chassi, pose: {xyz: [0 mm, 0 mm, 45 mm]}}
   - {name: driver_dianteiro, part: pololu.dual-vnh5019-shield, body: chassi, pose: {xyz: [60 mm, 0 mm, 75 mm]}}
   - {name: driver_traseiro, part: pololu.dual-vnh5019-shield, body: chassi, pose: {xyz: [-60 mm, 0 mm, 75 mm]}}
-  - {name: motor_de, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [90 mm, 60 mm, 45 mm]}, drives_joint: eixo_de}
-  - {name: motor_dd, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [90 mm, -60 mm, 45 mm]}, drives_joint: eixo_dd}
-  - {name: motor_te, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [-90 mm, 60 mm, 45 mm]}, drives_joint: eixo_te}
-  - {name: motor_td, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [-90 mm, -60 mm, 45 mm]}, drives_joint: eixo_td}
+  - {name: motor_de, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [90 mm, 94.5 mm, 38 mm], rpy: [-90 deg, 0 deg, 0 deg]}, drives_joint: eixo_de}
+  - {name: motor_dd, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [90 mm, -94.5 mm, 38 mm], rpy: [-90 deg, 0 deg, 180 deg]}, drives_joint: eixo_dd}
+  - {name: motor_te, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [-90 mm, 94.5 mm, 38 mm], rpy: [-90 deg, 0 deg, 0 deg]}, drives_joint: eixo_te}
+  - {name: motor_td, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [-90 mm, -94.5 mm, 38 mm], rpy: [-90 deg, 0 deg, 180 deg]}, drives_joint: eixo_td}
 wires:
   # Um motor por canal; os dois drivers na mesma bateria. Fios pino a pino, cada
   # um com id (versao 2 do documento). A versao 1, com fios de terminal, esta

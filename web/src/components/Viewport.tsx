@@ -23,6 +23,7 @@ import { bodyLocalToRobot, mmVec, mountLocal, mulVec, num, parsePose, type Vec3 
 import { newMount, PART_MIME, usePlaceByFit } from "./Catalog";
 import { datumOf, Mat, MatNumbers, RampAngle, Surroundings, Travel, WheelDress } from "./SceneDress";
 import { ICON, IconButton } from "./ui";
+import { CheckWaiting } from "./Waiting";
 
 // Tem que valer antes de criar camera e controles: z e o "para cima".
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
@@ -74,6 +75,45 @@ function GeomMesh({ geom, look, edge }: { geom: Geom; look: Look; edge: string |
         {edge !== null && geom.shape !== "mesh" && <Edges threshold={30} color={edge} raycast={noRaycast} />}
       </mesh>
       {geom.shape === "cylinder" && <WheelDress radius={a} half={b} />}
+    </group>
+  );
+}
+
+// Parede do mundo (cano, degrau, terreno): translucida e desenhada antes do robo
+// (mistura propria na fila dos opacos, sem gravar profundidade), para nada cobrir o
+// robo la dentro. Fora da mira do ponteiro.
+function WorldGeom({ geom, theme }: { geom: Geom; theme: Theme }) {
+  const geometry = useMemo(() => {
+    if (geom.shape !== "mesh" || !geom.vertices || !geom.faces) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(geom.vertices, 3));
+    g.setIndex(geom.faces);
+    g.computeVertexNormals();
+    return g;
+  }, [geom]);
+  const [a, b, c] = geom.size;
+  return (
+    <group position={geom.pos as Vec3} quaternion={quat(geom.quat)}>
+      <mesh
+        raycast={noRaycast}
+        renderOrder={-1}
+        userData={{ world: true }}
+        rotation={geom.shape === "cylinder" ? [Math.PI / 2, 0, 0] : [0, 0, 0]}
+        geometry={geometry ?? undefined}
+      >
+        {geom.shape === "box" && <boxGeometry args={[2 * a, 2 * b, 2 * c]} />}
+        {geom.shape === "cylinder" && <cylinderGeometry args={[a, a, 2 * b, 48]} />}
+        {geom.shape === "sphere" && <sphereGeometry args={[a, 32, 16]} />}
+        <meshStandardMaterial
+          color={theme.matInk}
+          blending={THREE.CustomBlending}
+          blendSrcAlpha={THREE.OneFactor}
+          blendDstAlpha={THREE.OneMinusSrcAlphaFactor}
+          opacity={0.25}
+          depthWrite={false}
+          side={THREE.BackSide}
+        />
+      </mesh>
     </group>
   );
 }
@@ -357,7 +397,7 @@ function SceneView(props: {
   const [target, setTarget] = useState<THREE.Object3D | null>(null);
   const sel = state.selection;
   const robot = state.doc?.robot;
-  const solidMeshes = useSolidMeshes(robot);
+  const solidMeshes = useSolidMeshes(robot, state.doc?.project);
   // Os pontos de fixacao dos corpos feitos na oficina alimentam o encaixe.
   const solidPoints = solidMeshes.points;
   useEffect(() => {
@@ -581,6 +621,11 @@ function SceneView(props: {
       {ground.map((g, i) => (
         <Mat key={i} geom={g} theme={theme} />
       ))}
+      {scene.geoms
+        .filter((g) => g.body === "world" && g.shape !== "plane")
+        .map((g, i) => (
+          <WorldGeom key={i} geom={g} theme={theme} />
+        ))}
       {ground[0] && <MatNumbers geom={ground[0]} theme={theme} root={rootNow.current} clearance={extent.reach} />}
       {datum && <RampAngle datum={datum} theme={theme} offset={cotaOffset} root={rootNow.current} />}
       {datum && showSim && <Travel datum={datum} theme={theme} offset={cotaOffset} />}
@@ -805,6 +850,10 @@ export function Viewport({ hidden = false }: { hidden?: boolean }) {
   const stale = !showSim && !current;
   const editable = !showSim && current;
 
+  // So quando a espera impede de mexer: cena por chegar ou de uma estrutura anterior.
+  const waiting =
+    !showSim && !current && state.checking && state.checkingSince !== null ? <CheckWaiting since={state.checkingSince} /> : null;
+
   useEffect(() => {
     const has = state.check !== null;
     if (has && !hadScene.current) setFitKey((k) => k + 1);
@@ -935,6 +984,7 @@ export function Viewport({ hidden = false }: { hidden?: boolean }) {
           </Boundary>
           <PoseReadout scene={scene} showSim={showSim} />
           <div className="viewport-notes">
+            {waiting}
             {stale && state.errors.length > 0 && (
               <p className="viewport-badge" data-testid="stale-badge">
                 Mostrando a última versão válida
@@ -944,9 +994,9 @@ export function Viewport({ hidden = false }: { hidden?: boolean }) {
           </div>
         </>
       ) : (
-        <p className="viewport-message">
-          {state.errors.length > 0 ? "Ainda não há uma versão válida para desenhar." : "Carregando a cena."}
-        </p>
+        <div className="viewport-message">
+          {waiting ?? <p>{state.errors.length > 0 ? "Ainda não há uma versão válida para desenhar." : "Carregando a cena."}</p>}
+        </div>
       )}
     </div>
   );

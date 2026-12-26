@@ -722,8 +722,8 @@ def test_battery_interferes_with_a_holder_that_is_too_tight():
 
 
 def test_oring_rule_is_the_documented_one():
-    """A regra e de projeto e NAO esta conferida contra o manual; aqui so se confere
-    que o codigo aplica a regra que documenta e que ela e consistente."""
+    """Aqui so se confere que o codigo aplica a regra que documenta e que ela e
+    consistente; a comparacao com o manual e o teste seguinte."""
     width, depth = T.oring_groove(2.0)
     assert width == pytest.approx(T.ORING_WIDTH_FACTOR * 2.0)
     assert depth == pytest.approx((1 - T.ORING_SQUEEZE) * 2.0)
@@ -737,6 +737,50 @@ def test_oring_rule_is_the_documented_one():
     assert p["largura_canal"] == pytest.approx(width)
     assert p["profundidade_canal"] == pytest.approx(depth)
     assert p["raio_canal_int"] == pytest.approx(T.ORING_CORNER_FACTOR * 2.0)
+
+
+# Parker O-Ring Handbook, ORD 5700, Design Chart 4-3, p. 4-18, em polegadas: secao W,
+# profundidade L, largura G para liquidos e largura G para vacuo e gases.
+PARKER_4_3 = [
+    (0.070, (0.050, 0.054), (0.101, 0.107), (0.084, 0.089)),
+    (0.103, (0.074, 0.080), (0.136, 0.142), (0.120, 0.125)),
+    (0.139, (0.101, 0.107), (0.177, 0.187), (0.158, 0.164)),
+    (0.210, (0.152, 0.162), (0.270, 0.290), (0.239, 0.244)),
+    (0.275, (0.201, 0.211), (0.342, 0.362), (0.309, 0.314)),
+]
+
+
+def test_oring_factors_against_the_parker_face_seal_table():
+    inside_liquid = []
+    for w, (l_min, l_max), (g_min, g_max), (gas_min, _) in PARKER_4_3:
+        width, depth = T.oring_groove(w)
+        assert l_min <= depth <= l_max
+        assert gas_min <= width <= g_max * 1.03
+        # Ocupacao recomendada: de 60% a 85% (p. 3-9).
+        assert 0.60 <= math.pi / 4 * w**2 / (width * depth) <= 0.85
+        if g_min <= width <= g_max:
+            inside_liquid.append(w)
+    # Limite publicado na nota da caixa: a largura fixa so segue a coluna de liquidos
+    # em duas secoes, e no anel mais fino fica estreita para liquido.
+    assert inside_liquid == [0.103, 0.210]
+    assert T.oring_groove(0.070)[0] < 0.101
+
+
+def test_tap_drills_fall_inside_the_minor_diameter_limits():
+    """A broca tem que deixar o furo entre o diametro menor basico da rosca interna,
+    D1 = d - 2 (5/8) H com H = (raiz de 3 / 2) P (perfil metrico de 60 graus), e o
+    maximo da classe 6H (ISO 2306:1972, tabela 1, que comeca em M3)."""
+    pitch = {"M2": 0.4, "M2.5": 0.45, "M3": 0.5, "M4": 0.7, "M5": 0.8, "M6": 1.0}
+    pitch |= {"M8": 1.25, "M10": 1.5, "M12": 1.75}
+    max_6h = {"M3": 2.599, "M4": 3.422, "M5": 4.334, "M6": 5.153}
+    max_6h |= {"M8": 6.912, "M10": 8.676, "M12": 10.441}
+    assert set(pitch) == set(TAP_DRILL_MM) == set(T.CLEARANCE_HOLE_MM)
+    for thread, drill in TAP_DRILL_MM.items():
+        nominal = float(thread[1:])
+        minor = nominal - 2 * 5 / 8 * math.sqrt(3) / 2 * pitch[thread]
+        assert minor < drill <= max_6h.get(thread, nominal)
+        # Furo passante deixa o parafuso passar.
+        assert T.CLEARANCE_HOLE_MM[thread] > nominal
 
 
 def test_sealed_box_body_volume_matches_the_formula():
@@ -809,8 +853,9 @@ def test_sealed_box_says_it_does_not_prove_sealing():
     body, lid = models()["caixa_corpo"], models()["caixa_tampa"]
     assert "NAO prova estanqueidade" in T.sealed_box.__doc__
     for template in (body, lid):
-        assert any("não testa vedação" in n and "não conferida" in n for n in template.notes)
-    assert "não conferida contra o texto" in body.origins["compressao"]
+        assert any("não testa vedação" in n and "tabela 4-3" in n for n in template.notes)
+    assert "simplificação da bancada" in body.origins["compressao"]
+    assert "p. 4-18" in body.origins["compressao"]
     assert "não testa vedação" in T.TEMPLATES["sealed_box"].description
     with pytest.raises(T.TemplateError, match="terra"):
         T.sealed_box(("80 mm", "50 mm", "30 mm"), "3 mm", MATERIAL, land="7 mm")

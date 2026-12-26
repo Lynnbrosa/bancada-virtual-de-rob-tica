@@ -60,14 +60,15 @@ joints:
   - {name: ponta_fixa, type: fixed, parent: antebraco, child: ponta}
   - {name: carga_fixa, type: fixed, parent: antebraco, child: carga}
 mounts:
+  # O motor do giro fica em pe sob a base e atravessa um furo do tampo.
   # Bateria e drivers na base. O motor de cada junta fica no corpo pai dela: o do
   # cotovelo viaja na ponta do braco e pesa no ombro.
   - {name: bateria, part: generico.lipo-3s-2200mah-30c, body: base, pose: {xyz: [-45 mm, 0 mm, 32 mm]}}
   - {name: driver_a, part: pololu.dual-vnh5019-shield, body: base, pose: {xyz: [45 mm, 40 mm, 25 mm]}}
   - {name: driver_b, part: pololu.dual-vnh5019-shield, body: base, pose: {xyz: [45 mm, -40 mm, 25 mm]}}
-  - {name: motor_giro, part: pololu.37d-12v-50-1-encoder, body: base, pose: {xyz: [0 mm, 0 mm, 10 mm]}, drives_joint: giro}
-  - {name: motor_ombro, part: pololu.37d-12v-50-1-encoder, body: coluna, pose: {xyz: [0 mm, -45 mm, 110 mm]}, drives_joint: junta_ombro}
-  - {name: motor_cotovelo, part: pololu.37d-12v-50-1-encoder, body: braco, pose: {xyz: [0 mm, -45 mm, 310 mm]}, drives_joint: junta_cotovelo}
+  - {name: motor_giro, part: pololu.37d-12v-50-1-encoder, body: base, pose: {xyz: [0 mm, 7 mm, 13.5 mm]}, drives_joint: giro}
+  - {name: motor_ombro, part: pololu.37d-12v-50-1-encoder, body: coluna, pose: {xyz: [0 mm, -30.5 mm, 103 mm], rpy: [-90 deg, 0 deg, 0 deg]}, drives_joint: junta_ombro}
+  - {name: motor_cotovelo, part: pololu.37d-12v-50-1-encoder, body: braco, pose: {xyz: [0 mm, -30.5 mm, 303 mm], rpy: [-90 deg, 0 deg, 0 deg]}, drives_joint: junta_cotovelo}
 wires:
   # Um motor por canal; os dois drivers na mesma bateria. O canal 2 do driver_b
   # fica livre.

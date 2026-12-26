@@ -4,12 +4,20 @@ Tudo o que e fisica acontece aqui: o navegador edita a descricao do robo,
 manda para ca e desenha o que volta. O servidor so escuta em 127.0.0.1, nao
 grava arquivo nenhum e nao fala com sistema externo.
 
+Os pedidos com robo e cenario aceitam `project` (nome do projeto aberto): os caminhos
+relativos do documento (malha, peca, varredura 3D) passam a valer a partir da pasta
+dele. Sem `project` valem a partir da area de trabalho, como antes.
+
 Rotas (todas sob /api):
-    GET  /health, /parts, /projects, /projects/{nome}
+    GET  /health, /parts, /projects, /projects/{nome}[?scenario=arquivo.yaml]
+    GET  /projects/{nome}/files   nomes dos arquivos do projeto (robo, cenario, missao)
+    GET  /compiling         pecas da oficina em construcao agora, com etapa e tempo
     POST /import            texto YAML ou JSON -> documento
     POST /export            documento -> texto YAML
     POST /template/wheeled  cotas -> descricao do robo
     POST /check             robo + cenario -> erros, cena 3D, lista de materiais
+    POST /scene             idem -> so a cena 3D, sem a colisao fina das pecas concavas:
+                            barato, para miniaturas; as recusas sao as do /check
     POST /robot/meshes      robo -> malha de desenho e pontos de fixacao de cada corpo
                             feito na oficina
     POST /cad/build         peca da oficina (documento ou script do projeto) -> massa,
@@ -36,6 +44,7 @@ import math
 import os
 import re
 import threading
+from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
@@ -59,13 +68,14 @@ from bancada.robot import fit as fit_mod
 from bancada.robot.bom import bill_of_materials
 from bancada.robot.compile import CompileError, compile_robot, rotation_from_rpy
 from bancada.robot.schema import Mesh, Pose, Robot, Solid
+from bancada.robot.solid import KERNEL_LOCK, compiling
 from bancada.robot.wiring import (
     WiringError,
     check_motor_supply,
     check_wiring,
     expand_terminal_wires,
 )
-from bancada.scenario.schema import Scenario
+from bancada.scenario.schema import Scan, Scenario
 from bancada.server import scene as scene_mod
 from bancada.sim.run import StepState, run
 from bancada.verdict.schema import Mission
@@ -73,6 +83,8 @@ from bancada.verdict.schema import Mission
 FRAME_RATE = 60.0  # quadros por segundo de simulacao transmitidos
 MAX_DURATION = 120.0  # s; limite de uma simulacao pedida pela interface
 RAMP_UP_TIME = 1.0  # s; o comando sobe em rampa para nao dar tranco na partida
+# O cenario pode ter outro nome (cano.yaml, mesa.yaml): ver _scenario_file. Quando a
+# pasta tem um com este nome, e ele que abre.
 PROJECT_FILES = {"robot": "robo.yaml", "scenario": "rampa.yaml", "mission": "missao.yaml"}
 # Malha de desenho das pecas da oficina: deflexao em mm. E so para a tela; a malha
 # da fisica e a de bancada.robot.solid (0,01 mm). Com 0,05 mm um furo de 3,4 mm sai
@@ -91,6 +103,9 @@ CAD_EXPORT_TYPES = {
 }
 
 
+PROJECT_NAME = r"^[\w-]+$"
+
+
 class _Stopped(Exception):
     """A interface fechou a ligacao: a simulacao para."""
 
@@ -99,6 +114,8 @@ class CheckRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     robot: dict
     scenario: dict
+    # Projeto aberto: os caminhos relativos do documento valem a partir da pasta dele.
+    project: str | None = Field(default=None, pattern=PROJECT_NAME)
 
 
 class VerdictRequest(CheckRequest):
@@ -144,6 +161,10 @@ class DocumentRequest(BaseModel):
     document: dict
 
 
+class MeshesRequest(DocumentRequest):
+    project: str | None = Field(default=None, pattern=PROJECT_NAME)
+
+
 class CadRequest(BaseModel):
     """Uma peca da oficina: o documento (arvore de features) ou o CAMINHO de um
     script dentro da pasta do projeto. O texto de um script nunca vem da pagina."""
@@ -152,7 +173,7 @@ class CadRequest(BaseModel):
     document: dict | None = None
     script: str | None = Field(default=None, max_length=400)
     # Nome do projeto de exemplo aberto; so vale sem BANCADA_PROJECT_DIR.
-    project: str | None = Field(default=None, pattern=r"^[\w-]+$")
+    project: str | None = Field(default=None, pattern=PROJECT_NAME)
     # So para script: material e parametros (o documento ja traz os seus).
     material: str | None = None
     params: dict[str, str | int | float] | None = None
@@ -212,6 +233,76 @@ def _no_external_mesh(robot: Robot) -> None:
                 )
 
 
+def _no_external_scan(scenario: Scenario) -> None:
+    """Mesma regra da malha do robo para o arquivo de uma varredura 3D."""
+    if isinstance(scenario.world, Scan):
+        path = Path(scenario.world.file)
+        if path.is_absolute() or path.drive or path.root or ".." in path.parts:
+            raise _fail(
+                [
+                    {
+                        "where": "scenario.world.file",
+                        "message": "caminho da varredura tem que ser relativo à pasta do projeto",
+                    }
+                ]
+            )
+
+
+def _read_yaml(path: Path) -> Any:
+    try:
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (yaml.YAMLError, UnicodeDecodeError) as exc:
+        raise _fail([{"where": path.name, "message": f"não é YAML válido: {exc}"}]) from exc
+
+
+def _scenario_files(folder: Path) -> tuple[list[str], list[str]]:
+    """Cenarios da pasta de um projeto e arquivos YAML que nao abrem. Cenario e o
+    arquivo com a chave `world`, e nao "o que sobra": a pasta pode ter controle,
+    outro robo, cotas."""
+    found: list[str] = []
+    broken: list[str] = []
+    others = (PROJECT_FILES["robot"], PROJECT_FILES["mission"])
+    for path in sorted((*folder.glob("*.yaml"), *folder.glob("*.yml"))):
+        if path.name in others or not path.is_file():
+            continue
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (yaml.YAMLError, UnicodeDecodeError):
+            broken.append(path.name)
+            continue
+        if isinstance(data, dict) and "world" in data:
+            found.append(path.name)
+    return found, broken
+
+
+def _scenario_file(folder: Path, wanted: str | None = None) -> str | None:
+    """Nome do cenario do projeto. O pedido explicito vale; senao o nome padrao;
+    senao o unico cenario da pasta. Mais de um sem nome padrao e recusado: escolher
+    um deles mudaria os vereditos sem o usuario saber."""
+    default = PROJECT_FILES["scenario"]
+    found, broken = _scenario_files(folder)
+    if wanted is not None:
+        if wanted in found:
+            return wanted
+        message = f"o projeto não tem o cenário '{wanted}'"
+        raise HTTPException(status_code=404, detail=[{"where": "scenario", "message": message}])
+    if (folder / default).is_file():
+        return default
+    if len(found) > 1:
+        message = (
+            f"o projeto tem mais de um cenário ({', '.join(found)}) e nenhum se chama "
+            f"{default}. Deixe só um na pasta, dê o nome {default} ao principal ou "
+            "escolha um com ?scenario=nome.yaml"
+        )
+        raise HTTPException(status_code=409, detail=[{"where": "scenario", "message": message}])
+    if found:
+        return found[0]
+    if broken:
+        message = f"nenhum cenário legível; não é YAML válido: {', '.join(broken)}"
+        raise _fail([{"where": "scenario", "message": message}])
+    return None
+
+
 def _part_summary(part: PartBase) -> dict:
     specs = []
     for spec in field_specs(type(part)):
@@ -257,6 +348,8 @@ def _mount_info(m: MountPoint) -> dict:
         "at": _placement(m.at),
         "diameter": _si(m.diameter),
         "flat": _si(m.flat),
+        # Comprimento do chanfro a partir da ponta; null = chanfro no comprimento todo.
+        "flat_length": _si(m.flat_length),
         "length": _si(m.length),
         "count": m.count,
         "circle_diameter": _si(m.circle_diameter),
@@ -294,6 +387,7 @@ def _part_geometry(part: PartBase) -> dict | None:
             item["size"] = [shape.size_x.si, shape.size_y.si, shape.size_z.si]
         else:
             item.update(diameter=shape.diameter.si, length=shape.length.si, flat=_si(shape.flat))
+            item["flat_length"] = _si(shape.flat_length)
         envelope.append(item)
     mounts = [_mount_info(m) for m in part.mounts]
     pins = [
@@ -352,11 +446,15 @@ def create_app(
     parts_dir: Path = Path("parts"),
     workspace: Path = Path("examples"),
     web_dir: Path | None = None,
+    folders: Mapping[str, Path] | None = None,
 ) -> FastAPI:
+    """`folders`: projetos abertos fora da area de trabalho, por nome. Quem abre a pasta
+    e o programa (desktop/); a pagina so conhece o nome."""
     app = FastAPI(
         title="bancada", version=__version__, docs_url="/api/docs", openapi_url="/api/openapi.json"
     )
     workspace = Path(workspace)
+    opened: Mapping[str, Path] = folders if folders is not None else {}
 
     def library() -> dict[str, PartBase]:
         # Relida a cada pedido: a biblioteca e pequena e muda enquanto se trabalha.
@@ -371,12 +469,25 @@ def create_app(
             )
         return report.parts
 
-    def compiled_of(req: CheckRequest, lib: dict[str, PartBase]):
+    def project_dir(name: str | None) -> Path:
+        """Pasta de onde saem os caminhos relativos do robo e do cenario."""
+        if name is None:
+            return workspace
+        folder = opened.get(name, workspace / name)
+        if not folder.is_dir():
+            raise _fail([{"where": "project", "message": f"projeto '{name}' não encontrado"}])
+        return folder
+
+    def compiled_of(req: CheckRequest, lib: dict[str, PartBase], *, draft: bool = False):
         robot = _parse(Robot, req.robot, "robot")
         scenario = _parse(Scenario, req.scenario, "scenario")
         _no_external_mesh(robot)
+        _no_external_scan(scenario)
+        base = project_dir(req.project)
         try:
-            return compile_robot(robot, lib, scenario, base_dir=workspace)
+            return compile_robot(
+                robot, lib, scenario, base_dir=base, scenario_dir=base, draft=draft
+            )
         except CompileError as exc:
             raise _fail([{"where": "robot", "message": str(exc)}]) from exc
         except (ValueError, OSError) as exc:  # malha ilegivel, MuJoCo recusou o modelo
@@ -436,12 +547,13 @@ def create_app(
     # pelo kernel de CAD e devolvida no proprio referencial, que e o do corpo.
     draw_meshes: dict[str, dict] = {}
     draw_lock = threading.Lock()
-    # O kernel de CAD nao e seguro entre threads: um pedido de cada vez.
-    cad_lock = threading.RLock()
+    # O kernel de CAD nao e seguro entre threads: um pedido de cada vez. E a mesma trava
+    # da compilacao do robo (robot/solid.py), que a solta durante a parte demorada.
+    cad_lock = KERNEL_LOCK
     cad_solids: dict[tuple[str, str], Any] = {}
 
     @app.post("/api/robot/meshes")
-    def robot_meshes(req: DocumentRequest) -> dict:
+    def robot_meshes(req: MeshesRequest) -> dict:
         """`bodies`: corpo -> peca. `meshes`: peca -> vertices (x, y, z em metros, no
         referencial da peca) e faces (tres indices por triangulo, normal para fora).
         `errors`: peca -> motivo, para a peca que nao pode ser construida."""
@@ -449,6 +561,7 @@ def create_app(
         from bancada.robot.solid import SolidError, piece_doc
 
         robot = _parse(Robot, req.document, "robot")
+        base = project_dir(req.project)
         bodies: dict[str, str] = {}
         meshes: dict[str, dict] = {}
         mounts: dict[str, list[dict]] = {}
@@ -461,7 +574,7 @@ def create_app(
             if name in meshes or name in errors:
                 continue
             try:
-                doc = piece_doc(robot, name, workspace)
+                doc = piece_doc(robot, name, base)
                 # Os pontos de fixacao sao dados do documento: valem mesmo quando a
                 # peca nao pode ser construida.
                 mounts[name] = [_body_point(m) for m in doc.mounts]
@@ -742,15 +855,47 @@ def create_app(
             return []
         return sorted(p.name for p in workspace.iterdir() if (p / PROJECT_FILES["robot"]).is_file())
 
-    @app.get("/api/projects/{name}")
-    def project(name: str) -> dict:
-        if not re.fullmatch(r"[\w-]+", name) or not (workspace / name).is_dir():
+    def existing_project(name: str) -> Path:
+        folder = opened.get(name, workspace / name)
+        if not re.fullmatch(PROJECT_NAME, name) or not folder.is_dir():
             raise HTTPException(status_code=404, detail="projeto não encontrado")
+        return folder
+
+    @app.get("/api/projects/{name}")
+    def project(name: str, scenario: str | None = None) -> dict:
+        # So estas tres chaves: a resposta volta inteira em /check e /verdict, que
+        # recusam campo desconhecido. Os nomes dos arquivos estao em /files.
+        folder = existing_project(name)
         out = {}
-        for key, filename in PROJECT_FILES.items():
-            path = workspace / name / filename
-            out[key] = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else None
+        for key, default in PROJECT_FILES.items():
+            filename = _scenario_file(folder, scenario) if key == "scenario" else default
+            path = folder / filename if filename is not None else None
+            out[key] = _read_yaml(path) if path is not None and path.is_file() else None
         return out
+
+    @app.get("/api/projects/{name}/files")
+    def project_files(name: str) -> dict:
+        """Nome de cada arquivo do projeto, para salvar com o nome que ele ja tem (o
+        servidor nao grava nada). `scenarios` lista todos os cenarios da pasta;
+        `scenario` e null quando nao ha nenhum ou quando a escolha e ambigua."""
+        folder = existing_project(name)
+        found, _ = _scenario_files(folder)
+        try:
+            chosen = _scenario_file(folder)
+        except HTTPException:
+            chosen = None
+        named = {k: PROJECT_FILES[k] for k in ("robot", "mission")}
+        return {
+            **{k: f if (folder / f).is_file() else None for k, f in named.items()},
+            "scenario": chosen,
+            "scenarios": found,
+        }
+
+    @app.get("/api/compiling")
+    def compiling_now() -> dict:
+        """Pecas da oficina que o servidor esta construindo para a fisica agora. Nao ha
+        percentual: a decomposicao convexa nao informa quanto falta."""
+        return {"active": compiling()}
 
     @app.post("/api/import")
     def import_document(req: TextRequest) -> dict:
@@ -838,15 +983,24 @@ def create_app(
             },
         }
 
-    @app.post("/api/check")
-    def check(req: CheckRequest) -> dict:
+    def overview(req: CheckRequest, *, draft: bool) -> dict:
         lib = library()
-        compiled = compiled_of(req, lib)
+        compiled = compiled_of(req, lib, draft=draft)
         return {
             "scene": scene_mod.scene(compiled, lib),
             "bom": _bom(compiled.robot, lib),
             "motors": [m.mount for m in compiled.motors],
         }
+
+    @app.post("/api/check")
+    def check(req: CheckRequest) -> dict:
+        return overview(req, draft=False)
+
+    @app.post("/api/scene")
+    def draft_scene(req: CheckRequest) -> dict:
+        """A resposta do /check sem decompor a colisao, que na primeira vez pode levar
+        minutos. As cascas de colisao nao vem na cena; o resto e igual."""
+        return overview(req, draft=True)
 
     def assessment_of(req: VerdictRequest):
         from bancada.verdict import assess
@@ -856,6 +1010,9 @@ def create_app(
         compiled = compiled_of(req, lib)  # mesmos erros de montagem do /check
         mission = _parse(Mission, req.mission, "mission")
         robot, scenario = compiled.robot, compiled.scenario
+        # Num projeto, robo e cenario ficam na mesma pasta: sem `scenario_dir` o
+        # compilador usa a do robo.
+        base = project_dir(req.project)
         try:
             result = assess(
                 robot,
@@ -864,10 +1021,10 @@ def create_app(
                 mission,
                 samples=req.samples,
                 seed=req.seed,
-                base_dir=workspace,
+                base_dir=base,
             )
             sim = (
-                simulate_nominal(robot, lib, scenario, mission, base_dir=workspace)
+                simulate_nominal(robot, lib, scenario, mission, base_dir=base)
                 if req.simulate
                 else None
             )
@@ -917,10 +1074,19 @@ def create_app(
                         }
                     ]
                 )
-            lib = library()
-            compiled = compiled_of(
-                CheckRequest(robot=message["robot"], scenario=message["scenario"]), lib
+            request = CheckRequest(
+                robot=message["robot"],
+                scenario=message["scenario"],
+                project=message.get("project"),
             )
+
+            # Em outra thread: compilar uma peca concava pode demorar, e aqui dentro
+            # travaria o laco de eventos, isto e, o servidor inteiro.
+            def prepare():
+                parts = library()
+                return parts, compiled_of(request, parts)
+
+            lib, compiled = await asyncio.to_thread(prepare)
         except HTTPException as exc:
             await ws.send_json({"type": "error", "errors": exc.detail})
             await ws.close()

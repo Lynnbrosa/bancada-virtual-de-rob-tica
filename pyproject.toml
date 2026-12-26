@@ -38,6 +38,12 @@ web = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
 ]
+# Janela propria (`bancada app`). pywebview: BSD-3; no Windows usa o WebView2 do sistema.
+desktop = [
+    "fastapi>=0.115",
+    "pywebview>=6.2,<7",
+    "uvicorn[standard]>=0.30",
+]
 e2e = [
     "playwright>=1.47",
 ]
@@ -60,6 +66,9 @@ gpu = [
 [project.scripts]
 bancada = "bancada.cli:main"
 
+[project.gui-scripts]
+bancada-app = "bancada.cli:app_main"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -73,6 +82,7 @@ addopts = "-q"
 markers = [
     "hil: precisa de um ESP32 conectado (BANCADA_HIL_PORT)",
     "esp32: compila para o ESP32-S3 (BANCADA_ESP32_BUILD=1)",
+    "desktop: abre a janela do programa (BANCADA_DESKTOP=1)",
     "e2e: interface web no navegador (BANCADA_E2E=1, web/dist compilado, extra e2e)",
 ]
 

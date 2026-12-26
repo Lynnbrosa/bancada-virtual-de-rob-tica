@@ -61,7 +61,7 @@ servidor iniciado pelo próprio teste numa porta livre.
 uv sync --extra dev --extra e2e
 uv run playwright install chromium
 cd web && npm run build && cd ..
-BANCADA_E2E=1 uv run pytest tests/test_e2e.py tests/test_e2e_6b.py
+BANCADA_E2E=1 uv run pytest tests/test_e2e.py tests/test_e2e_6b.py tests/test_e2e_percurso.py
 ```
 
 No PowerShell: `$env:BANCADA_E2E = "1"; uv run pytest tests/test_e2e.py`.
@@ -79,10 +79,13 @@ cobre a oficina de peças: o suporte do motor do modelo pronto até o cartão de
 veredito, parâmetro que refaz a peça nas duas cenas, erro de operação, esboço,
 exportação e script com tempo limite; grava `oficina-*.png` e
 `oficina-esboco-*.png`. O primeiro teste dele demora minutos, porque a primeira
-compilação do robô com uma peça em L passa pela decomposição convexa. Os três
-arquivos
-sobem o servidor com `BANCADA_MODELS_DIR` numa pasta vazia, para a vista desenhar
-o mesmo corpo em qualquer máquina.
+compilação do robô com uma peça em L passa pela decomposição convexa.
+`tests/test_e2e_percurso.py` cobre o caminho de quem chega: a primeira tela, o
+percurso, as esperas, os erros que levam ao campo, a leitura do veredito e a troca
+de robô; grava `percurso-depois-*.png` (os `percurso-antes-*.png` são da interface
+anterior e não se regravam). Os quatro arquivos sobem o servidor com
+`BANCADA_MODELS_DIR` numa pasta vazia, para a vista desenhar o mesmo corpo em
+qualquer máquina.
 
 ## Como o código está organizado
 
@@ -124,6 +127,17 @@ o mesmo corpo em qualquer máquina.
 - `src/components/SceneDress.tsx`: a luz de ambiente, o piso como tapete de
   medida (grade de 10 mm, marcada a cada 100 mm, numerada em mm), a cota do
   ângulo da rampa, o rastro e a cota da distância durante a reprodução.
+- `src/verdictText.ts` e `src/components/Verdicts.tsx`: a ordem dos testes, o que a
+  margem quer dizer em palavras, a régua (traço no exigido, ponto no disponível,
+  faixa de 90%) e o requisito da missão que falta. Só texto e ordem: capacidade,
+  exigência, margem e o que mexe nela vêm do servidor.
+- `src/errors.ts` e `src/components/ErrorPanel.tsx`: o `where` de um erro vira o
+  nome do item e o campo em que se conserta.
+- `src/components/Start.tsx` e `src/robotThumb.ts`: a primeira tela, com cada
+  exemplo montado pelo servidor e desenhado uma vez por tema.
+- `src/components/Steps.tsx` e `Waiting.tsx`: em que pé está cada etapa, e o que o
+  servidor está fazendo (`GET /api/compiling`) com o tempo decorrido. Não há
+  percentual, porque o servidor não informa quanto falta.
 - `src/fit.ts`: o pedido de encaixe (`POST /api/fit`). O navegador só propõe o
   par de pontos; a conta é do servidor.
 - `src/components/`: barra de cima, catálogo (`Catalog.tsx`), estrutura, vista 3D,
