@@ -13,7 +13,7 @@ Este arquivo compara o alvo com o que existe na bancada. "Existe" quer dizer sim
 | Item da referência | Hoje | O que falta |
 |---|---|---|
 | Esteira de borracha | quatro rodas no lugar da esteira; ficha `track` sem uso na simulação | modelo de esteira (apoio contínuo, patinagem na curva) com teste contra conta analítica |
-| Câmera HD | peça real da Raspberry Pi e câmera sintética | revisão da peça pelo dono |
+| Câmera HD | ficha da câmera Raspberry Pi em andamento; o robô leva só um bloco no lugar dela | fonte de 3,3 V ou computador de bordo na biblioteca, para ligar a câmera |
 | Anel de LED | luz só no desenho da cena de visão | peça com fluxo luminoso e consumo, e a iluminância na parede |
 | Sensor ToF ou ultrassom | ficha `range_sensor` | peça real e leitura simulada dentro do cano |
 | Encoder de odometria | no motor, com firmware que lê | erro de distância acumulado, que decide a posição da rachadura no mapa |
@@ -37,7 +37,7 @@ Este arquivo compara o alvo com o que existe na bancada. "Existe" quer dizer sim
 
 | Item da referência | Hoje | O que falta |
 |---|---|---|
-| Visão computacional | detector clássico de rachadura e mancha, medido só em imagem sintética | vídeo real rotulado de cano |
+| Visão computacional | detector clássico em andamento: acha rachadura em imagem sintética, mas ainda dá alarme falso de mancha | corrigir os alarmes, medir em semente separada e depois em vídeo real rotulado |
 | Acústica | não existe | gravações reais de vazamento |
 | Mapa (GIS) | não existe | traçado da rede, posição por odometria e exportação em GeoJSON |
 
