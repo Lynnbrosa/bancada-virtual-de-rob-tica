@@ -17,12 +17,18 @@ bodies:
   - name: quilha
     geometry: {shape: box, size: [110 mm, 40 mm, 12 mm]}
     pose: {xyz: [74.93 mm, 0 mm, 23 mm]}
+    visual:
+      file: modelo/quilha.glb
+      note: "A física usa a barra cheia de 110 x 40 x 12 mm: rebaixos, calços e parafusos são só desenho."
     mass: 414.5 g
   # Casco de 120 mm de diametro e 240 mm de comprimento, eixo ao longo de x. A massa
   # e a do casco vazio mais o lastro interno, que fecha a flutuabilidade neutra.
   - name: casco
     geometry: {shape: cylinder, radius: 60 mm, length: 240 mm}
     pose: {xyz: [0 mm, 0 mm, 89 mm], rpy: [0 deg, 90 deg, 0 deg]}
+    visual:
+      file: modelo/casco.glb
+      note: "A física usa um cilindro cheio de 120 x 240 mm e hélices abertas: domo, câmera, berço, retentores, conector sem cabo e aro de proteção são só desenho."
     mass: 1739.52 g
     drag_coefficient:
       value: 0.85
@@ -35,6 +41,9 @@ bodies:
   - name: helice_e
     geometry: {shape: cylinder, radius: 8 mm, length: 16 mm}
     pose: {xyz: [-135 mm, 42 mm, 89 mm], rpy: [0 deg, 90 deg, 0 deg]}
+    visual:
+      file: modelo/helice_e.glb
+      note: "A física usa o cubo e os coeficientes de uma hélice aberta de 5 pás: a forma das pás é só desenho."
     mass: 10 g
     propeller:
       diameter: 80 mm
@@ -78,6 +87,9 @@ bodies:
   - name: helice_d
     geometry: {shape: cylinder, radius: 8 mm, length: 16 mm}
     pose: {xyz: [-135 mm, -42 mm, 89 mm], rpy: [0 deg, 90 deg, 0 deg]}
+    visual:
+      file: modelo/helice_d.glb
+      note: "A física usa o cubo e os coeficientes de uma hélice aberta de 5 pás: a forma das pás é só desenho."
     mass: 10 g
     propeller:
       diameter: 80 mm

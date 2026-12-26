@@ -2,7 +2,7 @@
 
 Robô que percorre um cano de 300 mm cheio de água, para filmar rachaduras e vazamentos. Duas hélices contrarrotativas, dois motores Pololu 37D, um driver duplo e uma bateria 3S.
 
-Arquivos: `robo.yaml`, `cano.yaml` (o cenário) e `missao.yaml`.
+Arquivos: `robo.yaml`, `cano.yaml` (o cenário), `missao.yaml` e `modelo/` (o desenho 3D).
 
 ## Flutuabilidade
 
@@ -33,6 +33,24 @@ Com ciclo de trabalho de 100% e bateria cheia, a simulação chega a 0,18 m/s, c
 Pose prevista no referencial do robô: `xyz: [105 mm, 0 mm, 89 mm]`, `rpy: [90 deg, 0 deg, 90 deg]`. A lente aponta para a frente (+x), no eixo do cano, atrás de uma janela transparente no nariz.
 
 A `raspberrypi.camera-module-3-wide` existe na biblioteca, mas não está montada: ela exige 3,3 V, e a biblioteca não tem o computador que a alimenta. Ao montar, tire 4 g do lastro do casco.
+
+## O que é só desenho
+
+A pasta `modelo/` tem um GLB por corpo, gerado por `modelo/gerar.py` com build123d. Ele muda a aparência e mais nada: massa, empuxo, arrasto, colisão e juntas saem das formas simples do `robo.yaml`. Bateria, driver e motores não estão nos GLB; o app desenha as peças montadas, e elas aparecem pelo acrílico.
+
+| Corpo | Física | Desenho |
+|---|---|---|
+| Casco | Cilindro cheio, 120 x 240 mm, faces planas | Anéis de 124 mm e tubo de 115 mm. O domo cabe nos 240 mm |
+| Quilha | Caixa de 110 x 40 x 12 mm (52,8 cm³) | Mesma caixa, com cantos, rebaixos e parafusos (49,0 cm³) |
+| Hélices | Cubo de 16 x 16 mm, mais K_T e K_Q | Cinco pás de 80 mm de diâmetro; a ogiva passa 3 mm do cubo |
+
+- **Aro de proteção.** Fica 23 mm atrás do casco e passa 26 mm de cada lado. Não colide, e a física é de hélice aberta, sem efeito de duto.
+- **Conector do cabo umbilical.** É só o conector, 16 mm para fora da tampa. Não há cabo nem o arrasto dele.
+- **Câmera e anel interno.** Não têm peso próprio nem consumo. Ao montar a câmera da biblioteca, tire `camera()` de `gerar.py`, ou ela aparece duas vezes.
+- **Berço, tirantes, o-rings, bujões, retentores e lastro interno.** São ilustração: nada foi dimensionado para pressão, e a massa já está no casco. Os retentores saem 6 mm da tampa.
+- **Pás.** Passo constante de 80 mm (P/D 1,0) e área expandida de 0,75, como na física. O contorno segue a série B, mas foi escrito de memória, sem conferir na publicação; o perfil é simplificado. Não use para fabricar.
+
+Para refazer os arquivos: `uv run python examples/nadador_inspecao/modelo/gerar.py`. O script para com erro se uma cota do `robo.yaml` mudar ou se o desenho invadir uma peça montada.
 
 ## O que falta para ser um robô de verdade
 
