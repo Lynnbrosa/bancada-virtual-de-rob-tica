@@ -26,7 +26,7 @@ from bancada.robot.bom import Bom, bill_of_materials
 from bancada.robot.compile import Compiled, compile_robot, rotation_from_rpy
 from bancada.robot.schema import Body, Box, Cylinder, Joint, Pose, Robot, Sphere
 from bancada.scenario.schema import Scenario
-from bancada.sim.incline import WheelOffGround, lateral_support, vehicle_case
+from bancada.sim.incline import NotTwoAxles, WheelOffGround, lateral_support, vehicle_case
 from bancada.verdict.schema import Mission
 
 PAYLOAD_BODY = "carga_util"
@@ -199,8 +199,9 @@ _STRUCTURE_REASON = "Depende da análise por elementos finitos, que entra na Fas
 
 
 def _evaluate_wheelless(design: Design, why: str) -> tuple[dict[str, Metric], Bom]:
-    """Robo sem rodas, ou com roda fora do chao: so custo e peso tem conta. Os
-    outros testes saem sem veredito, com o motivo; nenhum numero de veiculo e mostrado."""
+    """Robo sem rodas, com roda fora do chao ou sem dois eixos com motor: so custo e
+    peso tem conta. Os outros testes saem sem veredito, com o motivo; nenhum numero de
+    veiculo e mostrado."""
     mission, library = design.mission, design.library
     robot = with_payload(design.robot, mission)
     compiled = _compile(design, robot)
@@ -269,7 +270,7 @@ def evaluate(design: Design) -> tuple[dict[str, Metric], Bom]:
     compiled = _compile(design, robot)
     try:
         case = vehicle_case(compiled)
-    except WheelOffGround as exc:
+    except (NotTwoAxles, WheelOffGround) as exc:
         text = str(exc)
         return _evaluate_wheelless(design, f"{text[0].upper()}{text[1:]}.")
     motor = compiled.motors[0].part

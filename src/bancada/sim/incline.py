@@ -107,6 +107,10 @@ class WheelOffGround(ValueError):
     """Ha roda acionada fora do chao: a estatica de dois eixos apoiados nao vale."""
 
 
+class NotTwoAxles(ValueError):
+    """As rodas com motor nao formam dois eixos: a conta de veiculo nao se aplica."""
+
+
 def _wheel_radius(compiled: Compiled) -> float:
     radii = set()
     bodies = {b.name: b for b in compiled.robot.bodies}
@@ -152,11 +156,11 @@ def vehicle_case(compiled: Compiled) -> VehicleCase:
     ground = min(bottoms)
     rear_x, front_x = min(xs), max(xs)
     if front_x - rear_x < 1e-6:
-        raise ValueError("o calculo analitico precisa de dois eixos")
+        raise NotTwoAxles("o robô tem motor em um eixo só")
     rear = sum(1 for x in xs if abs(x - rear_x) < 1e-6)
     front = sum(1 for x in xs if abs(x - front_x) < 1e-6)
     if rear + front != len(xs):
-        raise ValueError("o calculo analitico supoe exatamente dois eixos")
+        raise NotTwoAxles("o robô tem motor em mais de dois eixos")
 
     parts = {slot.part.id for slot in compiled.motors} | {
         slot.driver_part.id for slot in compiled.motors

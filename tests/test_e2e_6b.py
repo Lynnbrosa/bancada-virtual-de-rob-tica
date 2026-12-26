@@ -547,7 +547,7 @@ def test_catalog_filters_by_text_and_category_and_draws_thumbnails(server, brows
     listed = page.get_by_test_id("palette-list")
     page.get_by_test_id(f"part-{MOTOR}").wait_for()
     total = int(listed.get_attribute("data-count"))
-    assert total == 4 + 27 + 1  # reais (com o material PLA), ficticias e o cubo do teste
+    assert total == 5 + 27 + 1  # reais (com o material PLA e a camera), ficticias e o cubo do teste
     assert page.locator("[data-testid^='part-']").count() == total
 
     # Texto: modelo ou fabricante.
