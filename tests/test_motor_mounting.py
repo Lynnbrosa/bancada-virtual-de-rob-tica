@@ -20,6 +20,8 @@ ROOT = Path(__file__).parent.parent
 EXAMPLES = {
     "robo_4_rodas": "rampa.yaml",
     "crawler_tubulacao": "cano.yaml",
+    "nadador_inspecao": "cano.yaml",
+    "crawler_inspecao": "cano.yaml",
     "braco_de_mesa": "mesa.yaml",
     "quadrupede": "piso.yaml",
 }

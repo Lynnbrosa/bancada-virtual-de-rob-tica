@@ -1,0 +1,67 @@
+# Crawler de inspecao da rede de agua: cano de 300 mm de diametro interno, drenado,
+# com uma lamina de agua no fundo. Pecas reais da biblioteca; cotas e massas do
+# chassi, das rodas, do mastro e da cabeca da camera sao escolhas de projeto.
+#
+# Tracao: um eixo so, atras, com dois motores em linha (corpos de 70 mm, 3 mm de
+# folga entre os fundos). As rodas da frente giram livres.
+#
+# Camera: o corpo cabeca_camera reserva o lugar e a massa (60 g, escolha de projeto).
+# A peca raspberrypi.camera-module-3-wide existe, mas exige 3,3 V, e a biblioteca nao
+# tem fonte nem computador de bordo para isso: montada sem fio, o robo nao compila.
+#
+# Poses no referencial do robo: x para a frente, z para cima, z = 0 no fundo das
+# rodas. No cano de 300 mm a roda encosta na parede pela borda de fora (y = 95 mm),
+# 33,9 mm acima da geratriz de baixo, entao o eixo do cano passa em z = 116,1 mm.
+schema_version: 2
+name: crawler_inspecao
+bodies:
+  - name: chassi
+    geometry: {shape: box, size: [200 mm, 140 mm, 44 mm]}
+    pose: {xyz: [0 mm, 0 mm, 44 mm]}
+    mass: 400 g
+  # Cilindro tem eixo em z; girar -90 graus em x leva o eixo para +y, e velocidade
+  # positiva da junta passa a ser rodar para a frente.
+  - name: roda_de
+    geometry: {shape: cylinder, radius: 35 mm, length: 14 mm}
+    pose: {xyz: [80 mm, 88 mm, 35 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    mass: 35 g
+  - name: roda_dd
+    geometry: {shape: cylinder, radius: 35 mm, length: 14 mm}
+    pose: {xyz: [80 mm, -88 mm, 35 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    mass: 35 g
+  - name: roda_te
+    geometry: {shape: cylinder, radius: 35 mm, length: 14 mm}
+    pose: {xyz: [-80 mm, 88 mm, 35 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    mass: 35 g
+  - name: roda_td
+    geometry: {shape: cylinder, radius: 35 mm, length: 14 mm}
+    pose: {xyz: [-80 mm, -88 mm, 35 mm], rpy: [-90 deg, 0 deg, 0 deg]}
+    mass: 35 g
+  - name: mastro
+    geometry: {shape: cylinder, radius: 5 mm, length: 35 mm}
+    pose: {xyz: [88 mm, 0 mm, 83.5 mm]}
+    mass: 15 g
+  # O centro da cabeca fica no eixo do cano; a face da frente em x = 100 mm.
+  - name: cabeca_camera
+    geometry: {shape: box, size: [24 mm, 30 mm, 30 mm]}
+    pose: {xyz: [88 mm, 0 mm, 116 mm]}
+    mass: 60 g
+joints:
+  - {name: eixo_de, type: hinge, parent: chassi, child: roda_de, axis: [0, 0, 1]}
+  - {name: eixo_dd, type: hinge, parent: chassi, child: roda_dd, axis: [0, 0, 1]}
+  - {name: eixo_te, type: hinge, parent: chassi, child: roda_te, axis: [0, 0, 1]}
+  - {name: eixo_td, type: hinge, parent: chassi, child: roda_td, axis: [0, 0, 1]}
+  - {name: mastro_fixo, type: fixed, parent: chassi, child: mastro}
+  - {name: cabeca_fixa, type: fixed, parent: mastro, child: cabeca_camera}
+mounts:
+  - {name: bateria, part: generico.lipo-3s-2200mah-30c, body: chassi, pose: {xyz: [5 mm, 0 mm, 26 mm]}}
+  - {name: driver, part: pololu.dual-vnh5019-shield, body: chassi, pose: {xyz: [0 mm, 0 mm, 66 mm]}}
+  - {name: motor_te, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [-80 mm, 71.5 mm, 28 mm], rpy: [-90 deg, 0 deg, 0 deg]}, drives_joint: eixo_te}
+  - {name: motor_td, part: pololu.37d-12v-50-1-encoder, body: chassi, pose: {xyz: [-80 mm, -71.5 mm, 28 mm], rpy: [-90 deg, 0 deg, 180 deg]}, drives_joint: eixo_td}
+wires:
+  - {id: w1, a: driver.VIN, b: bateria.POS}
+  - {id: w2, a: driver.GND, b: bateria.NEG}
+  - {id: w3, a: motor_te.M1, b: driver.M1A}
+  - {id: w4, a: motor_te.M2, b: driver.M1B}
+  - {id: w5, a: motor_td.M1, b: driver.M2A}
+  - {id: w6, a: motor_td.M2, b: driver.M2B}
