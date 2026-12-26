@@ -36,6 +36,7 @@ Vec3Angle = tuple[Angle, Angle, Angle]
 DragCoefficient = quantity_of("dimensionless")
 ReferenceArea = quantity_of("m^2")
 PropellerCoefficient = quantity_of("dimensionless")
+TrackTorque = quantity_of("N*m")
 
 
 class Pose(BaseModel):
@@ -181,6 +182,30 @@ class Mount(BaseModel):
     drives_joint: str | None = None
 
 
+class Track(BaseModel):
+    """Esteira: cinta em volta de duas rodas de mesmo raio, presas ao mesmo corpo. O raio
+    da roda e o da face de fora da cinta. O modelo e os limites estao em robot/tracks.py."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    wheels: tuple[str, str]
+    belt_mass: MassValue
+    # Roletes virtuais entre as rodas: mais roletes, vao menor entre apoios. Acima de 12
+    # a forca de giro no lugar se afasta da conta (ver robot/tracks.py).
+    rollers: int = Field(default=9, ge=3, le=12)
+    # Atrito interno da esteira, visto na roda motriz.
+    friction_torque: TrackTorque | None = None
+
+    @model_validator(mode="after")
+    def _positive(self) -> Track:
+        if self.belt_mass <= 0:
+            raise ValueError("massa da cinta tem que ser maior que zero")
+        if self.friction_torque is not None and self.friction_torque.si < 0:
+            raise ValueError("atrito interno da esteira não pode ser negativo")
+        return self
+
+
 class Wire(BaseModel):
     """Ligacao eletrica entre duas pontas, cada uma no formato "montagem.nome".
 
@@ -209,6 +234,7 @@ class Robot(BaseModel):
     joints: list[Joint] = []
     mounts: list[Mount] = []
     wires: list[Wire] = []
+    tracks: list[Track] = []
     # Pecas da oficina embutidas no documento, pelo nome (Fase 6B). O documento do
     # robo fica completo sozinho; a mesma peca pode ser usada por varios corpos.
     pieces: dict[str, PecaDoc] = {}

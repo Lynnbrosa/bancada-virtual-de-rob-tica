@@ -22,7 +22,7 @@ import { useTheme, type Theme } from "../theme";
 import type { EnvelopeShape, Geom, Mount, MountPointInfo, Part, Robot, Scene } from "../types";
 import { bodyLocalToRobot, mmVec, mountLocal, mulVec, num, parseLength, parsePose, type Vec3 } from "../units";
 import { newMount, PART_MIME, usePlaceByFit } from "./Catalog";
-import { datumOf, Mat, MatNumbers, PropellerBlades, RampAngle, Surroundings, Travel, WheelDress } from "./SceneDress";
+import { Belt, datumOf, Mat, MatNumbers, PropellerBlades, RampAngle, Surroundings, Travel, WheelDress } from "./SceneDress";
 import { ICON, IconButton } from "./ui";
 import { CheckWaiting } from "./Waiting";
 
@@ -708,6 +708,11 @@ function SceneView(props: {
                   edge={selected ? theme.accent : null}
                 />
               ))}
+            {/* O desenho detalhado do corpo ja traz a propria cinta. */}
+            {!model &&
+              (scene.tracks ?? [])
+                .filter((t) => t.body === name)
+                .map((t) => <Belt key={t.name} track={t} body={name} edge={selected ? theme.accent : null} />)}
             {(robot?.mounts ?? [])
               .filter((m) => m.body === name && locals.has(m.name))
               .map((m) => {
@@ -1034,7 +1039,16 @@ export function Viewport({ hidden = false }: { hidden?: boolean }) {
           <PoseReadout scene={scene} showSim={showSim} />
           {models.size > 0 && (
             <div className="drawing-note" data-testid="drawing-note">
-              {!plain && drawnOnly.map((note) => <p key={note}>{note}</p>)}
+              {!plain && drawnOnly.length > 0 && (
+                <details>
+                  <summary data-testid="drawing-only">Parte é só desenho: ver o quê</summary>
+                  <ul>
+                    {drawnOnly.map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
               <button type="button" className="btn small" data-testid="toggle-physics-shapes" aria-pressed={plain} onClick={() => setPlain(!plain)}>
                 {plain ? "Ver o desenho detalhado" : "Ver as formas da física"}
               </button>

@@ -4,6 +4,7 @@ com GPU a mesma corrida e repetida nela."""
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from pathlib import Path
 
@@ -122,6 +123,35 @@ def test_wheel_mounted_backwards_is_refused(project):
     turned = robot.model_copy(update={"joints": [*joints, *robot.joints[2:]]})
     with pytest.raises(c.CrowdError, match="eixo da junta"):
         c.prepare(turned, library, scenario, 16, 1)
+
+
+@pytest.mark.parametrize("what", ["hélice", "esteira", "água"])
+def test_what_the_batch_does_not_compute_is_refused(what):
+    from bancada.physics import batch
+    from tests import vehicle
+
+    scenario = vehicle.ramp(0.5)
+    doc = vehicle.robot_dict()
+    if what == "esteira":
+        doc["tracks"] = [
+            {"name": s, "wheels": [f"roda_f{s}", f"roda_r{s}"], "belt_mass": "60 g"} for s in "lr"
+        ]
+    robot = Robot.model_validate(doc)
+    compiled = compile_robot(robot, vehicle.library(), scenario)
+    if what == "hélice":
+        body = robot.bodies[1].model_copy(update={"propeller": object()})
+        bodies = [robot.bodies[0], body, *robot.bodies[2:]]
+        compiled = dataclasses.replace(compiled, robot=robot.model_copy(update={"bodies": bodies}))
+    if what == "água":
+        world = scenario.world.model_copy(update={"water": object()})
+        compiled = dataclasses.replace(
+            compiled, scenario=scenario.model_copy(update={"world": world})
+        )
+    with pytest.raises(batch.BatchError, match=what):
+        batch.BatchSim(compiled, batch.WorldParams.nominal(compiled, 2), engine="mujoco")
+    if what == "esteira":
+        with pytest.raises(c.CrowdError, match=what):
+            c.prepare(robot, vehicle.library(), scenario, 4, 1)
 
 
 def test_limits_of_the_model_are_told(project):

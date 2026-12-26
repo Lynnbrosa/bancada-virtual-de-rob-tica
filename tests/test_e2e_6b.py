@@ -821,7 +821,7 @@ def test_the_view_tabs_switch_and_simulating_returns_to_the_3d_view(server, brow
     page, _, problems = open_page(browser, server)
     open_example(page)
     tabs = page.get_by_role("tablist", name="Vistas do projeto").get_by_role("tab")
-    assert tabs.count() == 3
+    assert tabs.count() == 4  # 3D, Eletrica, Oficina e Multidao
     assert tabs.nth(0).inner_text() == "Vista 3D" and tabs.nth(1).inner_text() == "Elétrica"
     workshop = page.get_by_test_id("view-tab-oficina")
     # A oficina tem a sua propria bateria de testes (tests/test_e2e_oficina.py).

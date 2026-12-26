@@ -46,4 +46,5 @@ def bill_of_materials(robot: Robot, library: dict[str, PartBase]) -> Bom:
         parts_mass += (mass or 0.0) * quantity
         lines.append(BomLine(part_id, part.model, quantity, mass, offer))
     structure = sum(b.mass or 0.0 for b in robot.bodies)
+    structure += sum(t.belt_mass for t in robot.tracks)
     return Bom(lines, structure, parts_mass, dict(cost), unpriced)

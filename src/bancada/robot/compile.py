@@ -25,6 +25,15 @@ from bancada.parts.schema import Battery, DCGearMotor, MotorDriver, PartBase
 from bancada.power.motor import derive_motor_constants
 from bancada.robot.schema import Body, Box, Cylinder, Mesh, Pose, Robot, Solid, Sphere
 from bancada.robot.solid import SolidBody, SolidError, build_solid_body, piece_doc
+from bancada.robot.tracks import (
+    TRACK_CONTACT,
+    TRACK_IMPRATIO,
+    TrackError,
+    contact_xml,
+    equality_xml,
+    plan_tracks,
+    roller_xml,
+)
 from bancada.robot.wiring import WiringError, check_wiring, drive_topology
 from bancada.scenario.schema import Scenario
 from bancada.scenario.worlds import WorldError, WorldXml, world_mjcf
@@ -291,7 +300,9 @@ def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None, draf
             shape = f'type="mesh" mesh={quoteattr(body.name + "_mesh")}'
         else:  # pragma: no cover
             raise CompileError(f"geometria desconhecida em '{body.name}'")
-        return f"<geom name={quoteattr(body.name)} {shape} {mass} {geom_common}/>"
+        # Roda dentro de uma esteira nao colide com os roletes da propria esteira.
+        contact = f"{TRACK_CONTACT} {geom_common}" if body.name in track_wheels else geom_common
+        return f"<geom name={quoteattr(body.name)} {shape} {mass} {contact}/>"
 
     motor_mounts = [m for m in robot.mounts if isinstance(library[m.part], DCGearMotor)]
     motor_of_joint = {}
@@ -303,6 +314,11 @@ def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None, draf
         if mount.drives_joint in motor_of_joint:
             raise CompileError(f"junta '{mount.drives_joint}' acionada por dois motores")
         motor_of_joint[mount.drives_joint] = mount
+    try:
+        tracks = plan_tracks(robot, rotation_from_rpy, set(motor_of_joint))
+    except TrackError as exc:
+        raise CompileError(str(exc)) from exc
+    track_wheels = {name for plan in tracks for name in plan.track.wheels}
 
     def body_xml(name: str, parent: str | None, indent: str) -> list[str]:
         body = bodies[name]
@@ -359,6 +375,12 @@ def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None, draf
             )
         for child in children[name]:
             lines.extend(body_xml(child, name, inner))
+        for plan in tracks:
+            if plan.parent != name:
+                continue
+            ends = [_relative(body.pose, bodies[w].pose) for w in plan.track.wheels]
+            quat = _fmt(_quat(ends[0][1]))
+            lines += roller_xml(plan, ends[0][0], ends[1][0], quat, _fmt(mu), inner, _fmt)
         lines.append(f"{indent}</body>")
         return lines
 
@@ -367,6 +389,20 @@ def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None, draf
         f'    <motor name={quoteattr(m.name)} joint={quoteattr(m.drives_joint)} gear="1"/>'
         for m in motor_mounts
     ]
+    track_lines = []
+    if tracks:
+        try:
+            pairs = contact_xml(tracks, wx.geoms)
+        except TrackError as exc:
+            raise CompileError(str(exc)) from exc
+        track_lines = [
+            "  <contact>",
+            *pairs,
+            "  </contact>",
+            "  <equality>",
+            *equality_xml(tracks, timestep, _fmt),
+            "  </equality>",
+        ]
     gravity = f"0 0 {_fmt(-scenario.gravity)}"
     xml = "\n".join(
         [
@@ -377,7 +413,7 @@ def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None, draf
             # Cone eliptico e impratio alto: atrito de contato mais proximo de Coulomb
             # (menos escorregamento residual do contato macio do MuJoCo).
             f'  <option timestep="{_fmt(timestep)}" gravity="{gravity}" integrator="implicitfast" '
-            'cone="elliptic" impratio="10"/>',
+            f'cone="elliptic" impratio="{TRACK_IMPRATIO if tracks else 10}"/>',
             "  <asset>",
             *[f"    {a}" for a in assets],
             "  </asset>",
@@ -390,6 +426,7 @@ def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None, draf
             "  <actuator>",
             *actuators,
             "  </actuator>",
+            *track_lines,
             "</mujoco>",
         ]
     )

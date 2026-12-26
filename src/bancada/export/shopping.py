@@ -19,6 +19,7 @@ from datetime import date
 from bancada.parts.schema import PartBase
 from bancada.robot.bom import bill_of_materials
 from bancada.robot.schema import Box, Cylinder, Mesh, Robot, Sphere
+from bancada.robot.tracks import describe_belt
 
 
 @dataclass(frozen=True)
@@ -121,6 +122,8 @@ def shopping_list(robot: Robot, library: dict[str, PartBase]) -> ShoppingList:
         if body.material:
             text += f", material {body.material}"
         structure.append((body.name, text))
+    for track in robot.tracks:
+        structure.append((track.name, describe_belt(robot, track)))
     return ShoppingList(
         robot=robot.name,
         by_supplier=dict(sorted(by_supplier.items())),

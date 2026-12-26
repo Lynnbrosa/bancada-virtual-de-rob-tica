@@ -131,6 +131,8 @@ def vehicle_case(compiled: Compiled) -> VehicleCase:
     ponderada das posicoes, sem dinamica). As constantes eletricas saem das pecas.
     Supoe dois eixos, motores iguais, drivers iguais e todas as rodas no chao.
     """
+    if compiled.robot.tracks:
+        raise NotTwoAxles("o robô anda sobre esteiras")
     model = compiled.model
     data = mujoco.MjData(model)
     mujoco.mj_kinematics(model, data)

@@ -103,6 +103,8 @@ def model_notes(compiled: Compiled) -> list[str]:
         for m in compiled.motors
     ):
         notes.append("motor sem dados térmicos: aquecimento do enrolamento não simulado")
+    if any(t.friction_torque is None for t in compiled.robot.tracks):
+        notes.append("esteira sem atrito interno informado: velocidade e corrente saem otimistas")
     return notes
 
 

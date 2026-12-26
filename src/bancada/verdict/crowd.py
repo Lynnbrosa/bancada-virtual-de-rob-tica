@@ -22,7 +22,13 @@ import numpy as np
 
 from bancada.analytic import max_incline
 from bancada.parts.schema import PartBase
-from bancada.physics.batch import BatchSim, BatchState, WorldParams, gpu_available
+from bancada.physics.batch import (
+    BatchSim,
+    BatchState,
+    WorldParams,
+    gpu_available,
+    not_simulated,
+)
 from bancada.robot.compile import Compiled, compile_robot
 from bancada.robot.schema import Robot
 from bancada.scenario.schema import Plane, Ramp, Scenario
@@ -112,6 +118,8 @@ def _check_drive(compiled: Compiled) -> float:
     ao centro (a normal), entao ela empurra para a frente se (eixo x normal) . subida > 0."""
     if compiled.fixed_base:
         raise CrowdError("a multidão precisa de um robô que anda; este tem a base fixa")
+    if missing := not_simulated(compiled):
+        raise CrowdError(f"a multidão ainda não calcula {' nem '.join(missing)}")
     data = mujoco.MjData(compiled.model)
     mujoco.mj_forward(compiled.model, data)
     normal = compiled.world_rotation @ np.array([0.0, 0.0, 1.0])

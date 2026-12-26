@@ -63,6 +63,7 @@ from bancada.power.bus import REST_SPEED
 from bancada.power.motor import derive_motor_constants
 from bancada.power.thermal import COPPER_ALPHA_20C
 from bancada.robot.compile import Compiled
+from bancada.scenario.schema import Water, Wind
 
 try:  # dependencia opcional: sem ela so existe o motor "mujoco"
     import mujoco_warp as mjw
@@ -106,6 +107,22 @@ _IGNORED_FIELDS = ("dof_damping",)
 FLAG_UNDERVOLTAGE = 1
 FLAG_CURRENT_LIMITED = 2
 FLAG_OVER_DISCHARGE = 4
+
+
+def not_simulated(compiled: Compiled) -> list[str]:
+    """O que este robo ou cenario tem e o lote nao calcula (a simulacao de sim/run.py sim).
+    Correr assim daria um numero errado com cara de certo, entao o lote recusa."""
+    world = compiled.scenario.world
+    missing = []
+    if any(b.propeller is not None for b in compiled.robot.bodies):
+        missing.append("hélice")
+    if compiled.robot.tracks:
+        missing.append("esteira")
+    if isinstance(world, Water) or getattr(world, "water", None) is not None:
+        missing.append("água")
+    if isinstance(world, Wind) or getattr(world, "wind", None) is not None:
+        missing.append("vento")
+    return missing
 
 
 class BatchError(ValueError):
@@ -948,6 +965,8 @@ class BatchSim:
         model = compiled.model
         if model.njnt == 0 or int(model.jnt_type[0]) != int(mujoco.mjtJoint.mjJNT_FREE):
             raise BatchError("o lote supõe um robô com raiz livre na primeira junta")
+        if missing := not_simulated(compiled):
+            raise BatchError(f"o lote ainda não calcula {' nem '.join(missing)}")
         self.compiled = compiled
         self.worlds = worlds
         self.engine = engine

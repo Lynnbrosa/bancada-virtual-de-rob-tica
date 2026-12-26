@@ -962,15 +962,24 @@ td.best {
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
-  max-width: 320px;
+  max-width: 360px;
 }
-.drawing-note p {
-  margin: 0;
-  padding: 0 4px;
-  text-align: right;
+.drawing-note details {
+  padding: 4px 8px;
   color: var(--text2);
-  background: var(--mat);
-  border-radius: 2px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.drawing-note summary {
+  cursor: pointer;
+}
+.drawing-note ul {
+  margin: 4px 0;
+  padding-left: 16px;
+}
+.drawing-note li {
+  margin-top: 4px;
 }
 .marker-label {
   display: flex;

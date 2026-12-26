@@ -214,11 +214,22 @@ export interface SceneMount {
   pos: number[];
 }
 
+// Esteira no referencial do corpo que a segura; o eixo das rodas e o z de `quat`.
+export interface SceneTrack {
+  name: string;
+  body: string;
+  ends: [number[], number[]];
+  quat: number[];
+  radius: number;
+  half: number;
+}
+
 export interface Scene {
   bodies: string[];
   rest: number[][];
   geoms: Geom[];
   mounts: SceneMount[];
+  tracks?: SceneTrack[];
   uphill: number[];
 }
 
