@@ -9,6 +9,7 @@ import { RotateCcw, RotateCw, X } from "lucide-react";
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { errorsOf } from "../api";
+import { useBodyModels } from "../bodyModel";
 import { categoryLabel, categorySlot, mountTypeLabel } from "../categories";
 import { refit, type FitTarget } from "../fit";
 import { partSolids, placementMatrix } from "../partGeometry";
@@ -129,6 +130,31 @@ function SolidMesh({ body, geometry, edge }: { body: string; geometry: THREE.Buf
       <meshStandardMaterial {...LOOK.aluminum} />
       {edge !== null && <Edges threshold={30} color={edge} raycast={noRaycast} />}
     </mesh>
+  );
+}
+
+// Corpo com desenho detalhado. Selecionado, mostra tambem o contorno da forma que a
+// fisica usa (as arestas das formas simples, sem as faces).
+function DrawnBody({ body, model, geoms, edge }: { body: string; model: THREE.Object3D; geoms: Geom[]; edge: string | null }) {
+  useMemo(() => model.traverse((o) => void (o.userData.body = body)), [model, body]);
+  return (
+    <>
+      <primitive object={model} dispose={null} />
+      {edge !== null &&
+        geoms
+          .filter((g) => g.shape !== "mesh" && g.shape !== "plane")
+          .map((g, k) => (
+            <group key={k} position={g.pos as Vec3} quaternion={quat(g.quat)}>
+              <mesh raycast={noRaycast} rotation={g.shape === "cylinder" ? [Math.PI / 2, 0, 0] : [0, 0, 0]}>
+                {g.shape === "box" && <boxGeometry args={[2 * g.size[0], 2 * g.size[1], 2 * g.size[2]]} />}
+                {g.shape === "cylinder" && <cylinderGeometry args={[g.size[0], g.size[0], 2 * g.size[1], 48]} />}
+                {g.shape === "sphere" && <sphereGeometry args={[g.size[0], 32, 16]} />}
+                <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+                <Edges threshold={30} color={edge} raycast={noRaycast} />
+              </mesh>
+            </group>
+          ))}
+    </>
   );
 }
 
@@ -386,6 +412,8 @@ function SceneView(props: {
   bridge: React.MutableRefObject<Bridge | null>;
   fitKey: number;
   activePoint: FitTarget | null;
+  // corpo -> desenho detalhado; vazio quando a tela mostra as formas da fisica.
+  models: Map<string, THREE.Object3D>;
 }) {
   const { scene, showSim, theme } = props;
   const { state, dispatch } = useStore();
@@ -636,7 +664,8 @@ function SceneView(props: {
       {scene.bodies.map((name, i) => {
         const selected = sel?.kind === "body" && sel.name === name;
         const rest = scene.rest[i];
-        const solid = solidMeshes.byBody.get(name);
+        const model = props.models.get(name);
+        const solid = model ? undefined : solidMeshes.byBody.get(name);
         return (
           <group
             key={name}
@@ -659,10 +688,18 @@ function SceneView(props: {
             }}
           >
             {solid && <SolidMesh body={name} geometry={solid} edge={selected ? theme.accent : null} />}
+            {model && (
+              <DrawnBody
+                body={name}
+                model={model}
+                geoms={scene.geoms.filter((g) => g.body === name)}
+                edge={selected ? theme.accent : null}
+              />
+            )}
             {scene.geoms
               // Com a malha da oficina, as malhas da fisica desse corpo (a da massa e
               // as cascas de colisao) nao sao desenhadas.
-              .filter((g) => g.body === name && !(solid && g.shape === "mesh"))
+              .filter((g) => !model && g.body === name && !(solid && g.shape === "mesh"))
               .map((g, k) => (
                 <GeomMesh
                   key={k}
@@ -832,7 +869,11 @@ function FitBar() {
   );
 }
 
+const NO_MODELS = new Map<string, THREE.Object3D>();
+
 export function Viewport({ hidden = false }: { hidden?: boolean }) {
+  // Desenho detalhado dos corpos ou as formas simples que a fisica usa.
+  const [plain, setPlain] = useState(false);
   const { state, dispatch } = useStore();
   const s = useSim();
   const theme = useTheme();
@@ -843,6 +884,9 @@ export function Viewport({ hidden = false }: { hidden?: boolean }) {
   const [activePoint, setActivePoint] = useState<FitTarget | null>(null);
   const downAt = useRef<[number, number] | null>(null);
   const placeByFit = usePlaceByFit();
+  const models = useBodyModels(state.doc?.robot, state.doc?.project);
+  // O que o desenho mostra e a fisica nao tem: uma frase por corpo, sem repetir.
+  const drawnOnly = [...new Set((state.doc?.robot.bodies ?? []).flatMap((b) => (models.has(b.name) && b.visual?.note ? [b.visual.note] : [])))];
 
   const showSim = state.view === "sim" && s.scene !== null && s.frames.length > 0;
   const scene = showSim ? s.scene : (state.check?.scene ?? null);
@@ -983,10 +1027,19 @@ export function Viewport({ hidden = false }: { hidden?: boolean }) {
                 bridge={bridge}
                 fitKey={fitKey}
                 activePoint={activePoint}
+                models={plain ? NO_MODELS : models}
               />
             </Canvas>
           </Boundary>
           <PoseReadout scene={scene} showSim={showSim} />
+          {models.size > 0 && (
+            <div className="drawing-note" data-testid="drawing-note">
+              {!plain && drawnOnly.map((note) => <p key={note}>{note}</p>)}
+              <button type="button" className="btn small" data-testid="toggle-physics-shapes" aria-pressed={plain} onClick={() => setPlain(!plain)}>
+                {plain ? "Ver o desenho detalhado" : "Ver as formas da física"}
+              </button>
+            </div>
+          )}
           <div className="viewport-notes">
             {waiting}
             {stale && state.errors.length > 0 && (

@@ -7,9 +7,17 @@ material e da geometria quando nao informadas (Fase 1).
 
 from __future__ import annotations
 
+from pathlib import PurePosixPath
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from bancada.cad.schema import PecaDoc
 from bancada.core.quantity import quantity_of
@@ -107,6 +115,26 @@ class Propeller(BaseModel):
         return self
 
 
+class Visual(BaseModel):
+    """Desenho detalhado do corpo (GLB em metros, no referencial do corpo). So aparencia:
+    massa, colisao, empuxo e arrasto continuam saindo de `geometry`. Em `note` vai o que
+    o desenho mostra e a fisica nao tem, para a tela dizer ao usuario."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    file: str
+    note: str | None = None
+
+    @field_validator("file")
+    @classmethod
+    def _inside_project(cls, value: str) -> str:
+        path = PurePosixPath(value)
+        outside = path.is_absolute() or ".." in path.parts or "\\" in value or ":" in value
+        if outside or path.suffix.lower() != ".glb":
+            raise ValueError("o desenho do corpo tem que ser um arquivo .glb dentro do projeto")
+        return value
+
+
 class Body(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -126,6 +154,7 @@ class Body(BaseModel):
     # Helice (physics/propeller.py). A geometria do corpo e so o cubo: as pas nao
     # colidem, e o arrasto delas ja esta em K_T.
     propeller: Propeller | None = None
+    visual: Visual | None = None
 
 
 class Joint(BaseModel):

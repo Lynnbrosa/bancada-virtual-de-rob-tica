@@ -541,6 +541,16 @@ def create_app(
                 ) from exc
         return FileResponse(glb, media_type="model/gltf-binary")
 
+    @app.get("/api/projects/{name}/visual")
+    def body_visual(name: str, file: str) -> FileResponse:
+        """Desenho detalhado de um corpo (GLB), so de dentro da pasta do projeto."""
+        base = project_dir(name).resolve()
+        path = (base / file).resolve()
+        inside = path.is_relative_to(base) and path.suffix.lower() == ".glb"
+        if not inside or not path.is_file():
+            raise HTTPException(status_code=404, detail="desenho não encontrado neste projeto")
+        return FileResponse(path, media_type="model/gltf-binary")
+
     # Malha de desenho dos corpos `shape: solido`. A cena de /api/check tambem traz
     # malhas, mas sao as da fisica: recentradas pelo MuJoCo, misturadas com as cascas
     # de colisao e so existem quando o robo inteiro compila. Aqui a peca e construida

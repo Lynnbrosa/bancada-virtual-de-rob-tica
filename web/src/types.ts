@@ -27,6 +27,8 @@ export interface Body {
   mass?: Dim | null;
   // Helice: a tela so le o diametro e a mao para desenhar as pas.
   propeller?: { diameter: Dim; hand: "left" | "right" } | null;
+  // Desenho detalhado (GLB do projeto) e o que nele nao existe na fisica.
+  visual?: { file: string; note?: string | null } | null;
 }
 
 export interface Joint {
