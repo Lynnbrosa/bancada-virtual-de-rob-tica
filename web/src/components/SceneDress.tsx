@@ -4,15 +4,15 @@
 // Tudo aqui e desenho por cima do que o servidor mandou: as cotas mostradas saem
 // do plano desenhado e das poses dos quadros, nunca de uma conta de fisica.
 
-import { Html, Line } from "@react-three/drei";
+import { Edges, Html, Line } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { frameAtCursor, frameIndexAt, sim, useSim } from "../sim";
-import { LOOK } from "../sceneLook";
+import { BLADES, LOOK } from "../sceneLook";
 import type { Theme } from "../theme";
-import type { Geom, Scene } from "../types";
+import type { Geom, Scene, SceneTrack } from "../types";
 import { num, type Vec3 } from "../units";
 
 const noRaycast = () => null;
@@ -337,6 +337,69 @@ export function Travel({ datum, theme, offset }: { datum: Datum; theme: Theme; o
         </group>
       </group>
     </>
+  );
+}
+
+// Pas da helice em volta do cubo (eixo z do cilindro). Ver BLADES em sceneLook.ts.
+export function PropellerBlades({ hub, radius, hand }: { hub: number; radius: number; hand: "left" | "right" }) {
+  const span = (radius - hub) / 2;
+  if (!(span > 0)) return null;
+  return (
+    <>
+      {Array.from({ length: BLADES.count }, (_, k) => (
+        <group key={k} rotation={[0, 0, (k * 2 * Math.PI) / BLADES.count]}>
+          <mesh
+            castShadow
+            raycast={noRaycast}
+            position={[hub + span, 0, 0]}
+            rotation={[hand === "right" ? BLADES.pitch : -BLADES.pitch, 0, 0]}
+            scale={[span * 1.05, (radius * BLADES.chord) / 2, 1]}
+          >
+            <circleGeometry args={[1, 28]} />
+            <meshStandardMaterial {...LOOK.bronze} side={THREE.DoubleSide} />
+          </mesh>
+        </group>
+      ))}
+    </>
+  );
+}
+
+// Cinta da esteira em volta das duas rodas. Por fora tem o raio que a fisica usa; a
+// espessura (6% do raio) e so desenho. A cinta desenhada nao corre.
+export function Belt({ track, body, edge }: { track: SceneTrack; body: string; edge: string | null }) {
+  const { geometry, matrix } = useMemo(() => {
+    const [a, b] = track.ends.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
+    const along = b.clone().sub(a);
+    const half = along.length() / 2;
+    const axis = new THREE.Vector3(0, 0, 1).applyQuaternion(quat(track.quat));
+    const x = along.normalize();
+    const basis = new THREE.Matrix4().makeBasis(x, axis.clone().cross(x), axis);
+    basis.setPosition(a.clone().add(b).multiplyScalar(0.5));
+    const loop = (path: THREE.Path, r: number) => {
+      path.moveTo(-half, -r);
+      path.lineTo(half, -r);
+      path.absarc(half, 0, r, -Math.PI / 2, Math.PI / 2, false);
+      path.lineTo(-half, r);
+      path.absarc(-half, 0, r, Math.PI / 2, (3 * Math.PI) / 2, false);
+    };
+    const shape = new THREE.Shape();
+    loop(shape, track.radius + 0.0002);
+    const hole = new THREE.Path();
+    loop(hole, track.radius * 0.94);
+    shape.holes.push(hole);
+    const depth = 2 * (track.half + 0.0002);
+    const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 32 });
+    g.translate(0, 0, -depth / 2);
+    return { geometry: g, matrix: basis };
+  }, [track]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return (
+    <group matrix={matrix} matrixAutoUpdate={false}>
+      <mesh geometry={geometry} castShadow receiveShadow userData={{ body }}>
+        <meshStandardMaterial {...LOOK.rubber} />
+        {edge !== null && <Edges threshold={30} color={edge} raycast={noRaycast} />}
+      </mesh>
+    </group>
   );
 }
 

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import math
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 
 from bancada.core.quantity import Confidence
 from bancada.core.units import parse_dimensioned
@@ -115,12 +116,21 @@ class Mission(BaseModel):
     schema_version: Literal[1] = 1
     name: str
     # Inclinacao de trabalho: a rampa em que velocidade, patinagem, estabilidade,
-    # energia e termico sao avaliados.
+    # energia e termico sao avaliados. So subida: descendo, a carga empurra o motor e o
+    # modelo eletrico nao vale (analytic/vehicle.py).
     slope: Angle = Field(default="0 deg", validate_default=True)
     payload: Payload | None = None
-    min_max_incline: Angle | None = None  # o robo tem que subir pelo menos isto
+    # O robo tem que subir pelo menos isto.
+    min_max_incline: Angle | None = None
     min_speed: Speed | None = None  # na inclinacao de trabalho, com a carga
     min_autonomy_time: Duration | None = None
     min_autonomy_distance: Length | None = None
     budget: Budget | None = None
     max_mass: MassValue | None = None  # do robo, sem a carga util
+
+    @field_validator("slope", "min_max_incline")
+    @classmethod
+    def _uphill(cls, value: float | None) -> float | None:
+        if value is not None and not 0 <= value < math.pi / 2:
+            raise ValueError("a inclinação precisa ser de 0° (piso plano) a menos de 90°")
+        return value

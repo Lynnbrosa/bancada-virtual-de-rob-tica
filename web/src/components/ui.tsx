@@ -1,6 +1,6 @@
 // Pecas pequenas de formulario usadas por todos os paineis.
 
-import { Check, Minus, TriangleAlert, X } from "lucide-react";
+import { Check, ChevronDown, Minus, TriangleAlert, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { ApiError, Verdict } from "../types";
 
@@ -126,7 +126,22 @@ export function Panel(props: {
   actions?: ReactNode;
   testId?: string;
   className?: string;
+  // O titulo abre e fecha a secao; comeca aberta. Para as secoes longas das colunas.
+  collapsible?: boolean;
 }) {
+  if (props.collapsible) {
+    return (
+      <section className={`panel collapsible ${props.className ?? ""}`} data-testid={props.testId}>
+        <details open>
+          <summary className="panel-head">
+            <h2>{props.title}</h2>
+            <ChevronDown {...ICON} aria-hidden className="panel-chevron" />
+          </summary>
+          <div className="panel-body">{props.children}</div>
+        </details>
+      </section>
+    );
+  }
   return (
     <section className={`panel ${props.className ?? ""}`} data-testid={props.testId}>
       <header className="panel-head">

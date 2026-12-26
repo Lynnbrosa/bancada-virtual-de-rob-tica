@@ -1,0 +1,7 @@
+# Exigencias de projeto da inspecao, nao numeros fisicos. Requisito ausente = o
+# relatorio mostra so a capacidade do robo, sem veredito.
+name: filmar a parede do cano drenado
+slope: 2 deg
+min_speed: 0.1 m/s
+min_autonomy_time: 30 min
+max_mass: 2 kg

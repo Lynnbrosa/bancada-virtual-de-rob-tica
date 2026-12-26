@@ -58,11 +58,14 @@ export interface State {
   check: CheckResult | null;
   checkedRevision: number;
   checking: boolean;
+  // Quando comecou a validacao em curso (ms, performance.now), para dizer ha quanto
+  // tempo ela roda. Continua o mesmo quando uma edicao refaz o pedido.
+  checkingSince: number | null;
   errors: ApiError[];
   // structureKey do documento que gerou `check`.
   checkedStructure: string;
   // Aba do centro. Separada de `view`, que toda edicao leva de volta para "edit".
-  tab: "3d" | "eletrica" | "oficina";
+  tab: "3d" | "eletrica" | "oficina" | "multidao";
   // Achados das ligacoes (POST /api/wiring) e a revisao a que pertencem.
   wiring: WiringResult | null;
   wiringRevision: number;
@@ -81,9 +84,15 @@ export interface State {
   verdicts: VerdictResult | null;
   verdictRevision: number;
   verdictBusy: boolean;
+  verdictSince: number | null;
   verdictErrors: ApiError[];
   snapshots: Snapshot[];
   notice: ApiError[];
+  // Quantas vezes o robo foi trocado por outro (abrir, criar, importar, desfazer uma
+  // abertura). Uma resposta pedida para o robo anterior nao vale para este.
+  loads: number;
+  // Formulario do robo de rodas aberto (barra de cima ou primeira tela).
+  newRobot: boolean;
 }
 
 export type Action =
@@ -92,7 +101,7 @@ export type Action =
   | { type: "redo" }
   | { type: "select"; selection: Selection }
   | { type: "library"; parts: Part[]; projects: string[] }
-  | { type: "checking" }
+  | { type: "checking"; at: number }
   | { type: "checked"; revision: number; result: CheckResult }
   | { type: "check-failed"; revision: number; errors: ApiError[] }
   | { type: "tab"; tab: State["tab"] }
@@ -104,11 +113,14 @@ export type Action =
   | { type: "drag-part"; part: string | null }
   | { type: "view"; view: "edit" | "sim" }
   | { type: "dock"; dock: State["dock"] }
-  | { type: "verdict-start" }
-  | { type: "verdict-done"; revision: number; result: VerdictResult }
-  | { type: "verdict-failed"; errors: ApiError[] }
+  | { type: "verdict-start"; at: number }
+  | { type: "verdict-done"; revision: number; loads: number; result: VerdictResult }
+  | { type: "verdict-failed"; loads: number; errors: ApiError[] }
+  | { type: "new-robot"; open: boolean }
   | { type: "snapshot"; name: string }
   | { type: "snapshot-remove"; index: number }
+  // Salvo numa pasta: so troca o projeto a que o documento pertence.
+  | { type: "saved"; project: string }
   | { type: "notice"; errors: ApiError[] };
 
 export const initialState: State = {
@@ -122,6 +134,7 @@ export const initialState: State = {
   check: null,
   checkedRevision: -1,
   checking: false,
+  checkingSince: null,
   errors: [],
   checkedStructure: "",
   tab: "3d",
@@ -137,9 +150,12 @@ export const initialState: State = {
   verdicts: null,
   verdictRevision: -1,
   verdictBusy: false,
+  verdictSince: null,
   verdictErrors: [],
   snapshots: [],
   notice: [],
+  loads: 0,
+  newRobot: false,
 };
 
 const EMPTY: Doc = { robot: { name: "", bodies: [] }, scenario: {}, mission: {} };
@@ -164,12 +180,40 @@ function renamedBodies(points: State["bodyPoints"], ops: Op[]): State["bodyPoint
   return out;
 }
 
+// Outro robo entrou no lugar do atual: nada do que o servidor respondeu sobre o
+// anterior vale para ele. Um veredito que ficasse na tela seria o de outro robo.
+function changedRobot(state: State, doc: Doc, ops: Op[]): Partial<State> {
+  if (!ops.some((op) => op.op === "load")) return {};
+  const fresh: Partial<State> = {
+    check: null,
+    checkedStructure: "",
+    checking: false,
+    checkingSince: null,
+    errors: [],
+    wiring: null,
+    bodyPoints: {},
+    fits: {},
+    fitMessage: null,
+  };
+  // Importar so o cenario ou a missao mantem o robo: o veredito fica, desatualizado.
+  if (doc.robot === state.doc?.robot) return fresh;
+  return {
+    ...fresh,
+    loads: state.loads + 1,
+    verdicts: null,
+    verdictRevision: -1,
+    verdictBusy: false,
+    verdictSince: null,
+    verdictErrors: [],
+    dock: state.dock === "verdicts" ? "charts" : state.dock,
+  };
+}
+
 export function reducer(state: State, action: Action): State {
   switch (action.type) {
     case "edit": {
       if (action.ops.length === 0) return state;
       const { doc, entry } = applyBatch(state.doc ?? EMPTY, action.ops, action.label);
-      const loaded = action.ops.some((op) => op.op === "load");
       return {
         ...state,
         doc,
@@ -179,13 +223,9 @@ export function reducer(state: State, action: Action): State {
         future: [],
         selection: selectionStillExists(doc, action.select !== undefined ? action.select : state.selection),
         view: "edit",
-        check: loaded ? null : state.check,
-        checkedStructure: loaded ? "" : state.checkedStructure,
-        wiring: loaded ? null : state.wiring,
-        bodyPoints: loaded ? {} : renamedBodies(state.bodyPoints, action.ops),
-        fits: loaded ? {} : state.fits,
-        fitMessage: loaded ? null : state.fitMessage,
+        bodyPoints: renamedBodies(state.bodyPoints, action.ops),
         notice: [],
+        ...changedRobot(state, doc, action.ops),
       };
     }
     case "undo": {
@@ -200,6 +240,7 @@ export function reducer(state: State, action: Action): State {
         future: [entry, ...state.future],
         selection: selectionStillExists(doc, state.selection),
         view: "edit",
+        ...changedRobot(state, doc, entry.inverse),
       };
     }
     case "redo": {
@@ -214,6 +255,7 @@ export function reducer(state: State, action: Action): State {
         future: state.future.slice(1),
         selection: selectionStillExists(doc, state.selection),
         view: "edit",
+        ...changedRobot(state, doc, entry.ops),
       };
     }
     case "select":
@@ -221,7 +263,7 @@ export function reducer(state: State, action: Action): State {
     case "library":
       return { ...state, parts: action.parts, projects: action.projects };
     case "checking":
-      return { ...state, checking: true };
+      return { ...state, checking: true, checkingSince: state.checkingSince ?? action.at };
     case "checked":
       if (action.revision !== state.revision) return state;
       return {
@@ -230,11 +272,12 @@ export function reducer(state: State, action: Action): State {
         checkedRevision: action.revision,
         checkedStructure: state.doc ? structureKey(state.doc) : "",
         checking: false,
+        checkingSince: null,
         errors: [],
       };
     case "check-failed":
       if (action.revision !== state.revision) return state;
-      return { ...state, checking: false, errors: action.errors };
+      return { ...state, checking: false, checkingSince: null, errors: action.errors };
     case "tab":
       return { ...state, tab: action.tab };
     case "wiring-done":
@@ -259,11 +302,22 @@ export function reducer(state: State, action: Action): State {
       return { ...state, dock: action.dock };
     case "verdict-start":
       // A tabela de vereditos fica no painel de baixo da aba 3D.
-      return { ...state, verdictBusy: true, verdictErrors: [], tab: "3d" };
+      return { ...state, verdictBusy: true, verdictSince: action.at, verdictErrors: [], tab: "3d", dock: "verdicts" };
     case "verdict-done":
-      return { ...state, verdictBusy: false, verdicts: action.result, verdictRevision: action.revision, dock: "verdicts" };
+      if (action.loads !== state.loads) return state;
+      return {
+        ...state,
+        verdictBusy: false,
+        verdictSince: null,
+        verdicts: action.result,
+        verdictRevision: action.revision,
+        dock: "verdicts",
+      };
     case "verdict-failed":
-      return { ...state, verdictBusy: false, verdictErrors: action.errors };
+      if (action.loads !== state.loads) return state;
+      return { ...state, verdictBusy: false, verdictSince: null, verdictErrors: action.errors };
+    case "new-robot":
+      return { ...state, newRobot: action.open };
     case "snapshot": {
       if (!state.doc) return state;
       const fresh = state.verdicts && state.verdictRevision === state.revision;
@@ -278,6 +332,9 @@ export function reducer(state: State, action: Action): State {
     }
     case "snapshot-remove":
       return { ...state, snapshots: state.snapshots.filter((_, i) => i !== action.index) };
+    case "saved":
+      if (!state.doc || state.doc.project === action.project) return { ...state, notice: [] };
+      return { ...state, doc: { ...state.doc, project: action.project }, notice: [] };
     case "notice":
       return { ...state, notice: action.errors };
   }

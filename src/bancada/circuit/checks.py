@@ -22,19 +22,23 @@ NO_DATA = "sem_dado"
 
 # 1 mil = 0,001 polegada = 25,4 um (definicao da polegada internacional).
 MIL_M = 25.4e-6
-# Espessura nominal do cobre de 1 oz/ft^2: 1,37 mil (34,8 um), o valor que a
-# IPC-2221 e as calculadoras de trilha usam. Cobre de 2 oz e o dobro.
+# Espessura nominal do cobre de 1 oz/ft^2: 1,37 mil (34,8 um). Cobre de 2 oz e o
+# dobro. NAO conferido em fonte primaria: ha calculadora que usa 1,378 mil (35 um),
+# 0,6% a mais, o que muda a corrente admissivel em 0,4%.
 COPPER_1OZ_THICKNESS_M = 1.37 * MIL_M
 
 # IPC-2221 (Generic Standard on Printed Board Design), secao 6.2, graficos de
-# capacidade de corrente de condutor (figura 6-4). A formula abaixo e o ajuste
-# usual dessas curvas:
+# capacidade de corrente de condutor (figura 6-4). A norma e paga e NAO foi aberta.
+# A formula abaixo e o ajuste usual dessas curvas, com constantes e expoentes lidos
+# em 2026-12-24 em duas fontes secundarias que concordam:
+#     digikey.ca/en/resources/conversion-calculators/conversion-calculator-pcb-trace-width
+#     smps.us/pcb-calculator.html
 #     I = k * dT^0.44 * A^0.725
 # I em ampere, dT (aquecimento da trilha acima do ambiente) em kelvin, A (area
 # da secao da trilha) em mil^2. k = 0,048 para camada externa e 0,024 para
-# camada interna. Os graficos sao empiricos e cobrem ate 35 A, aquecimento de
-# 10 a 100 K e largura ate 400 mil; fora disso a conta e extrapolacao e o
-# achado avisa.
+# camada interna. Os graficos sao empiricos. A faixa que o achado usa para avisar
+# de extrapolacao (ate 35 A, de 10 a 100 K, ate 400 mil de largura) NAO foi
+# encontrada em nenhuma pagina aberta: e so um aviso, nao muda a conta.
 IPC2221_K = {"externa": 0.048, "interna": 0.024}
 IPC2221_DT_EXPONENT = 0.44
 IPC2221_AREA_EXPONENT = 0.725

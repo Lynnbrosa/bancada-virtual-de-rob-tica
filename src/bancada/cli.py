@@ -18,6 +18,7 @@ from bancada.export.cli import add_parsers as add_export_parsers
 from bancada.ingest.cli import add_parsers as add_ingest_parsers
 from bancada.parts import ReviewStatus, load_library
 from bancada.twin.cli import add_parsers as add_twin_parsers
+from bancada.vision.cli import add_vision_parsers
 
 
 def _parts_dir(arg: str | None) -> Path:
@@ -94,8 +95,9 @@ def cmd_incline(args: argparse.Namespace) -> int:
     robot = load_robot(robot_path)
     scenario = load_scenario(Path(args.scenario))
     base = robot_path.parent
+    scenario_dir = Path(args.scenario).parent
     compiled = compile_robot(
-        robot, report.parts, scenario, base_dir=base, scenario_dir=Path(args.scenario).parent
+        robot, report.parts, scenario, base_dir=base, scenario_dir=scenario_dir
     )
     try:
         case = vehicle_case(compiled)
@@ -124,17 +126,37 @@ def cmd_incline(args: argparse.Namespace) -> int:
         f"  inclinacao maxima     {deg(analytic.angle):6.2f} graus, limitada por {analytic.binding}"
     )
 
+    if analytic.angle <= 0:
+        # Sem angulo positivo nao ha faixa de busca nem erro relativo a calcular.
+        print("simulação:              não rodou, porque o cálculo diz que o robô não sobe nada")
+        return 0
     lo, hi = 0.8 * analytic.angle, min(1.2 * analytic.angle, math.radians(89))
-    simulated = max_incline_sim(
-        robot, report.parts, scenario, lo=lo, hi=hi, tolerance=math.radians(0.1), base_dir=base
-    )
+    try:
+        simulated = max_incline_sim(
+            robot,
+            report.parts,
+            scenario,
+            lo=lo,
+            hi=hi,
+            tolerance=math.radians(0.1),
+            base_dir=base,
+            scenario_dir=scenario_dir,
+        )
+    except RuntimeError as exc:
+        # A simulacao discorda do calculo em mais de 20%: nao ha numero a publicar.
+        print(
+            f"simulação e cálculo não concordam na faixa de {deg(lo):.1f} a {deg(hi):.1f} "
+            f"graus: {exc}",
+            file=sys.stderr,
+        )
+        return 1
     error = (simulated - analytic.angle) / analytic.angle
     print(
         f"simulacao:              {deg(simulated):6.2f} graus  "
         f"({error:+.1%} em relacao ao analitico)"
     )
 
-    _, trace, _ = climb(robot, report.parts, scenario, simulated, base)
+    _, trace, _ = climb(robot, report.parts, scenario, simulated, base, scenario_dir)
     last = trace.time >= trace.time[-1] - 1.0
     print(
         f"no angulo maximo: barramento {trace.bus_voltage[last].mean():.2f} V, "
@@ -175,8 +197,16 @@ def cmd_verdict(args: argparse.Namespace) -> int:
     scenario = load_scenario(Path(args.scenario))
     mission = load_mission(Path(args.mission))
     base = robot_path.parent
+    scenario_dir = Path(args.scenario).parent
     result = assess(
-        robot, report.parts, scenario, mission, samples=args.samples, seed=args.seed, base_dir=base
+        robot,
+        report.parts,
+        scenario,
+        mission,
+        samples=args.samples,
+        seed=args.seed,
+        base_dir=base,
+        scenario_dir=scenario_dir,
     )
     labels = {
         Status.PASSA: "passa",
@@ -200,7 +230,9 @@ def cmd_verdict(args: argparse.Namespace) -> int:
     if not args.no_sim:
         print("conferindo o ponto nominal na simulacao...")
         try:
-            sim = simulate_nominal(robot, report.parts, scenario, mission, base_dir=base)
+            sim = simulate_nominal(
+                robot, report.parts, scenario, mission, base_dir=base, scenario_dir=scenario_dir
+            )
         except (ValueError, CompileError) as exc:
             # Conferencia contra a simulacao so existe para veiculo em plano ou rampa.
             print(f"  sem conferencia na simulacao: {exc}")
@@ -381,6 +413,53 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _repo_dir(name: str, arg: str | None = None) -> Path:
+    """Pasta pedida, ou a da pasta atual, ou a do repositorio: o programa pode ser aberto
+    por um atalho, com qualquer pasta atual."""
+    if arg:
+        return Path(arg)
+    return Path(name) if Path(name).is_dir() else Path(__file__).resolve().parents[2] / name
+
+
+def cmd_app(args: argparse.Namespace) -> int:
+    from bancada.desktop.startup import guarded
+
+    return guarded(lambda: _create_shortcut() if args.atalho else _open_app(args))
+
+
+def _create_shortcut() -> int:
+    from bancada.desktop.shortcut import ShortcutError, create_shortcut, default_folder
+    from bancada.desktop.startup import StartupError
+
+    try:
+        print(f"atalho criado: {create_shortcut(default_folder())}")
+    except ShortcutError as exc:
+        raise StartupError(str(exc)) from exc
+    return 0
+
+
+def _open_app(args: argparse.Namespace) -> int:
+    from bancada.desktop.projects import ProjectError
+    from bancada.desktop.startup import WEB_DIST, StartupError, check_requirements
+    from bancada.desktop.window import run_window
+
+    check_requirements()
+    parts = _repo_dir("parts", args.parts or os.environ.get("BANCADA_PARTS_DIR"))
+    project = Path(args.project) if args.project else None
+    if project is not None and project.is_file():
+        project = project.parent  # duplo clique no robo.yaml
+    try:
+        run_window(parts, _repo_dir("examples", args.workspace), project, web_dir=WEB_DIST)
+    except ProjectError as exc:
+        raise StartupError(f"não abriu: {exc}") from exc
+    return 0
+
+
+def app_main() -> int:
+    """Entrada do executavel `bancada-app`, sem janela de terminal no Windows."""
+    return main(["app", *sys.argv[1:]])
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bancada")
     parser.add_argument("--version", action="version", version=__version__)
@@ -414,6 +493,18 @@ def build_parser() -> argparse.ArgumentParser:
     add_circuit_parsers(sub)
     add_twin_parsers(sub)
     add_export_parsers(sub)
+    add_vision_parsers(sub)
+
+    app = sub.add_parser("app", help="abre a bancada como programa, em janela propria")
+    app.add_argument("project", nargs="?", help="pasta do projeto, ou o robo.yaml dela")
+    app.add_argument("--parts")
+    app.add_argument("--workspace", help="pasta com os projetos de exemplo")
+    app.add_argument(
+        "--atalho",
+        action="store_true",
+        help="cria o atalho que abre o programa sem terminal, em vez de abrir a janela",
+    )
+    app.set_defaults(func=cmd_app)
 
     serve = sub.add_parser("serve", help="interface web local (so em 127.0.0.1)")
     serve.add_argument("--port", type=int, default=8000)

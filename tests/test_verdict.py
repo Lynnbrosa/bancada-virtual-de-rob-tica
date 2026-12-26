@@ -238,14 +238,20 @@ def test_no_suggestion_when_the_library_has_no_alternative():
 
 
 def test_cost_needs_the_budget_in_the_same_currency():
-    args = (vehicle.robot(), vehicle.library(), vehicle.ramp(0.6))
+    # Todas as pecas com preco (bateria e driver a zero): com peca sem preco o total e so
+    # um piso e nao ha veredito (tests/test_verdict_honesty.py).
+    library = dict(vehicle.library())
+    offer = library["teste.motor-ficticio"].offers[0]
+    for part_id in ("teste.bateria-ficticia", "teste.driver-ficticio"):
+        free = [offer.model_copy(update={"price": 0.0})]
+        library[part_id] = library[part_id].model_copy(update={"offers": free})
+    args = (vehicle.robot(), library, vehicle.ramp(0.6))
     ok = assess(*args, _mission(budget={"value": 250, "currency": "BRL"}), samples=10)
     v = ok.by_id("custo")
-    # Quatro motores ficticios a 50 BRL; bateria e driver ficticios sem preco.
+    # Quatro motores ficticios a 50 BRL.
     assert v.demand == pytest.approx(200.0) and v.margin == pytest.approx(0.25)
     assert v.margin_p05 == v.margin_p95 == pytest.approx(0.25)  # preco nao e sorteado
     assert v.bottleneck_part_id == "teste.motor-ficticio"
-    assert any("Sem preço" in note for note in v.notes)
     other = assess(*args, _mission(budget={"value": 250, "currency": "USD"}), samples=10)
     v = other.by_id("custo")
     assert v.status is Status.NAO_AVALIADO and "não converte moeda" in v.explanation
@@ -273,7 +279,9 @@ def test_example_mission_gets_a_verdict_on_every_validated_test(example):
         "termico.enrolamento",
         "eletrico.brownout_mcu",
         "estrutural.tensao",
+        "custo",  # a bateria real nao tem preco na biblioteca: o total e so um piso
     }
+    assert "sem preço" in example.by_id("custo").explanation
     assert example.discarded == 0
     assert all(v.uses_unreviewed_parts for v in example.verdicts)
     for v in example.verdicts:

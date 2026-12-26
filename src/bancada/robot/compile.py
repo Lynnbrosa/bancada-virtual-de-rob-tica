@@ -13,7 +13,6 @@ O MJCF gerado e texto: da para salvar, abrir no visualizador do MuJoCo e auditar
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from xml.sax.saxutils import quoteattr
@@ -21,20 +20,30 @@ from xml.sax.saxutils import quoteattr
 import mujoco
 import numpy as np
 
+from bancada.parts.geometry import envelope_center
 from bancada.parts.schema import Battery, DCGearMotor, MotorDriver, PartBase
 from bancada.power.motor import derive_motor_constants
 from bancada.robot.schema import Body, Box, Cylinder, Mesh, Pose, Robot, Solid, Sphere
 from bancada.robot.solid import SolidBody, SolidError, build_solid_body, piece_doc
-from bancada.robot.wiring import WiringError, check_wiring, terminal_links
+from bancada.robot.tracks import (
+    TRACK_CONTACT,
+    TRACK_IMPRATIO,
+    TrackError,
+    contact_xml,
+    equality_xml,
+    plan_tracks,
+    roller_xml,
+)
+from bancada.robot.wiring import WiringError, check_wiring, drive_topology
 from bancada.scenario.schema import Scenario
 from bancada.scenario.worlds import WorldError, WorldXml, world_mjcf
 
 # Folga inicial entre o robo e o chao, para nao nascer penetrando. O robo cai
 # essa distancia no primeiro instante (1 mm: desprezivel frente a qualquer cota).
 SPAWN_CLEARANCE = 0.001
-# Raio da esfera que representa a massa de uma peca montada. A peca entra como
-# massa quase pontual na posicao da montagem; a inercia propria dela e desprezada
-# (para 0,2 kg e 5 mm, 2/5 * m * r^2 = 2e-6 kg*m^2).
+# Raio da esfera que representa a massa de uma peca montada. A peca entra como massa
+# quase pontual no centro do corpo dela (parts/geometry.envelope_center). A inercia
+# propria dela nao entra: num motor de 0,2 kg e 70 mm seria m*L^2/12 = 8e-5 kg*m^2.
 MOUNT_MASS_RADIUS = 0.005
 # Inercia somada a junta acionada quando a peca do motor nao informa a inercia do
 # rotor (kg*m^2, no eixo de saida). E uma regularizacao numerica, nao um dado da
@@ -114,22 +123,6 @@ class Compiled:
     fixed_base: bool = False
 
 
-def _other_end(
-    robot: Robot, library: dict[str, PartBase], mount: str, terminal: str
-) -> tuple[str, str]:
-    """O terminal ligado a `mount.terminal`. Aceita fio de terminal e fio de pino
-    (robot/wiring.py reduz cada ponta ao terminal do seu pino)."""
-    try:
-        found = sorted(terminal_links(robot, library, mount, terminal))
-    except WiringError as exc:
-        raise CompileError(str(exc)) from exc
-    if len(found) != 1:
-        raise CompileError(
-            f"terminal '{mount}.{terminal}' precisa de exatamente uma ligacao; achei {len(found)}"
-        )
-    return found[0]
-
-
 def _relative(parent: Pose | None, child: Pose) -> tuple[np.ndarray, np.ndarray]:
     rc = rotation_from_rpy(child.rpy)
     pc = np.array(child.xyz)
@@ -179,7 +172,7 @@ def _half_width(robot: Robot) -> float:
     return widest
 
 
-def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None):
+def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None, draft=False):
     bodies = {b.name: b for b in robot.bodies}
     if len(bodies) != len(robot.bodies):
         raise CompileError("nomes de corpos repetidos")
@@ -246,17 +239,19 @@ def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None):
         piece = body.geometry.piece
         if piece not in solids:
             try:
-                solids[piece] = build_solid_body(piece_doc(robot, piece, base_dir), library)
+                solids[piece] = build_solid_body(
+                    piece_doc(robot, piece, base_dir), library, decompose=not draft
+                )
             except SolidError as exc:
                 raise CompileError(f"corpo '{body.name}': {exc}") from exc
             solid = solids[piece]
             assets.append(_mesh_asset(f"peca_{piece}", solid.vertices, solid.faces, exact=True))
-            for i, (vertices, faces) in enumerate(solid.hulls):
+            for i, (vertices, faces) in enumerate(() if draft else solid.hulls):
                 assets.append(_mesh_asset(f"peca_{piece}_c{i}", vertices, faces, exact=False))
         solid = solids[piece]
         mass = body.mass if body.mass is not None else solid.mass
         name = quoteattr(body.name)
-        if not solid.hulls:
+        if draft or not solid.hulls:
             return (
                 f'<geom name={name} type="mesh" mesh={quoteattr("peca_" + piece)} '
                 f'mass="{_fmt(mass)}" {geom_common}/>'
@@ -305,7 +300,9 @@ def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None):
             shape = f'type="mesh" mesh={quoteattr(body.name + "_mesh")}'
         else:  # pragma: no cover
             raise CompileError(f"geometria desconhecida em '{body.name}'")
-        return f"<geom name={quoteattr(body.name)} {shape} {mass} {geom_common}/>"
+        # Roda dentro de uma esteira nao colide com os roletes da propria esteira.
+        contact = f"{TRACK_CONTACT} {geom_common}" if body.name in track_wheels else geom_common
+        return f"<geom name={quoteattr(body.name)} {shape} {mass} {contact}/>"
 
     motor_mounts = [m for m in robot.mounts if isinstance(library[m.part], DCGearMotor)]
     motor_of_joint = {}
@@ -317,6 +314,11 @@ def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None):
         if mount.drives_joint in motor_of_joint:
             raise CompileError(f"junta '{mount.drives_joint}' acionada por dois motores")
         motor_of_joint[mount.drives_joint] = mount
+    try:
+        tracks = plan_tracks(robot, rotation_from_rpy, set(motor_of_joint))
+    except TrackError as exc:
+        raise CompileError(str(exc)) from exc
+    track_wheels = {name for plan in tracks for name in plan.track.wheels}
 
     def body_xml(name: str, parent: str | None, indent: str) -> list[str]:
         body = bodies[name]
@@ -342,7 +344,9 @@ def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None):
                 extra = ""
                 if joint.name in motor_of_joint:
                     k = derive_motor_constants(library[motor_of_joint[joint.name].part])
-                    # Atrito seco da junta = torque de atrito do motorredutor (Kt * I0).
+                    # Atrito seco da junta = torque de atrito do motorredutor (Kt * I0). Com a
+                    # carga empurrando o motor, sim/run.py e physics/batch.py somam a ele a
+                    # perda da caixa (power/bus.py, gear_friction).
                     extra = f' frictionloss="{_fmt(k.friction_torque)}"'
                     inertia = library[motor_of_joint[joint.name].part].rotor_inertia
                     # Inercia do rotor refletida na saida entra como "armature":
@@ -362,7 +366,8 @@ def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None):
             part = library[mount.part]
             if part.mass is None:
                 raise CompileError(f"peca '{part.id}' sem massa; nao da para montar")
-            mpos, _ = _relative(body.pose, mount.pose)
+            origin, turn = _relative(body.pose, mount.pose)
+            mpos = origin + turn @ np.array(envelope_center(part.envelope))
             lines.append(
                 f'{inner}<geom name={quoteattr("mount_" + mount.name)} type="sphere" '
                 f'size="{_fmt(MOUNT_MASS_RADIUS)}" pos="{_fmt(mpos)}" mass="{_fmt(part.mass.si)}" '
@@ -370,6 +375,12 @@ def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None):
             )
         for child in children[name]:
             lines.extend(body_xml(child, name, inner))
+        for plan in tracks:
+            if plan.parent != name:
+                continue
+            ends = [_relative(body.pose, bodies[w].pose) for w in plan.track.wheels]
+            quat = _fmt(_quat(ends[0][1]))
+            lines += roller_xml(plan, ends[0][0], ends[1][0], quat, _fmt(mu), inner, _fmt)
         lines.append(f"{indent}</body>")
         return lines
 
@@ -378,6 +389,20 @@ def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None):
         f'    <motor name={quoteattr(m.name)} joint={quoteattr(m.drives_joint)} gear="1"/>'
         for m in motor_mounts
     ]
+    track_lines = []
+    if tracks:
+        try:
+            pairs = contact_xml(tracks, wx.geoms)
+        except TrackError as exc:
+            raise CompileError(str(exc)) from exc
+        track_lines = [
+            "  <contact>",
+            *pairs,
+            "  </contact>",
+            "  <equality>",
+            *equality_xml(tracks, timestep, _fmt),
+            "  </equality>",
+        ]
     gravity = f"0 0 {_fmt(-scenario.gravity)}"
     xml = "\n".join(
         [
@@ -388,7 +413,7 @@ def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None):
             # Cone eliptico e impratio alto: atrito de contato mais proximo de Coulomb
             # (menos escorregamento residual do contato macio do MuJoCo).
             f'  <option timestep="{_fmt(timestep)}" gravity="{gravity}" integrator="implicitfast" '
-            'cone="elliptic" impratio="10"/>',
+            f'cone="elliptic" impratio="{TRACK_IMPRATIO if tracks else 10}"/>',
             "  <asset>",
             *[f"    {a}" for a in assets],
             "  </asset>",
@@ -401,6 +426,7 @@ def _build(robot, library, scenario, base_dir, timestep, scenario_dir=None):
             "  <actuator>",
             *actuators,
             "  </actuator>",
+            *track_lines,
             "</mujoco>",
         ]
     )
@@ -415,46 +441,36 @@ def compile_robot(
     base_dir: Path | None = None,
     timestep: float = 0.001,
     scenario_dir: Path | None = None,
+    draft: bool = False,
 ) -> Compiled:
-    xml, root, rw, uphill, mu, motor_mounts, mounts, wx = _build(
-        robot, library, scenario, base_dir, timestep, scenario_dir
+    """`draft`: so para desenhar. A peca concava entra sem a decomposicao convexa, que
+    e a parte lenta, e colidiria pelo fecho convexo inteiro. Tudo o mais, inclusive as
+    recusas, e igual. NAO simular nem dar veredito com um modelo de rascunho."""
+    xml, root, rw, uphill, mu, _, mounts, wx = _build(
+        robot, library, scenario, base_dir, timestep, scenario_dir, draft
     )
     model = mujoco.MjModel.from_xml_string(xml)
 
-    # Erro de ligacao (polaridade, saida em saida, tensao, pino obrigatorio solto)
-    # impede a compilacao: simular um robo ligado errado daria um veredito falso.
-    # So vale para pecas com bloco `pins`; as outras nao sao checadas.
-    wiring_errors = check_wiring(robot, library).errors
-    if wiring_errors:
-        raise CompileError("; ".join(f.message for f in wiring_errors))
+    # Erro de ligacao (polaridade, saida em saida, tensao, pino obrigatorio solto,
+    # motor em dois canais) impede a compilacao: simular um robo ligado errado daria um
+    # veredito falso. As mensagens sao as mesmas da vista eletrica (robot/wiring.py).
+    try:
+        wiring_errors = check_wiring(robot, library).errors
+        if wiring_errors:
+            raise CompileError("; ".join(f.message for f in wiring_errors))
+        drive = drive_topology(robot, library)
+    except WiringError as exc:
+        raise CompileError(str(exc)) from exc
+    if len(drive.batteries) != 1:  # nenhum motor ligado
+        raise CompileError(
+            "o robô precisa de exatamente uma bateria alimentando os drivers; "
+            f"achei {len(drive.batteries)}"
+        )
+    battery_mount = drive.batteries[0]
 
-    # --- topologia eletrica: motor -> canal do driver -> bateria ---
     slots: list[MotorSlot] = []
-    used_channels: set[tuple[str, int]] = set()
-    battery_mounts: set[str] = set()
-    for mount in motor_mounts:
-        drv_name, terminal = _other_end(robot, library, mount.name, "power")
-        if drv_name not in mounts or not isinstance(library[mounts[drv_name].part], MotorDriver):
-            raise CompileError(f"motor '{mount.name}' tem que estar ligado a um driver")
-        driver = library[mounts[drv_name].part]
-        match = re.fullmatch(r"m(\d+)", terminal)
-        if not match or not 1 <= int(match.group(1)) <= driver.channels:
-            raise CompileError(
-                f"terminal '{drv_name}.{terminal}' invalido; "
-                f"o driver tem canais m1 a m{driver.channels}"
-            )
-        channel = int(match.group(1))
-        if (drv_name, channel) in used_channels:
-            raise CompileError(f"canal '{drv_name}.{terminal}' ligado a dois motores")
-        used_channels.add((drv_name, channel))
-        bat_name, bat_terminal = _other_end(robot, library, drv_name, "vin")
-        if (
-            bat_name not in mounts
-            or not isinstance(library[mounts[bat_name].part], Battery)
-            or bat_terminal != "out"
-        ):
-            raise CompileError(f"'{drv_name}.vin' tem que estar ligado a '<bateria>.out'")
-        battery_mounts.add(bat_name)
+    for link in drive.links:
+        mount = mounts[link.motor]
         joint_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, mount.drives_joint)
         child = next(j.child for j in robot.joints if j.name == mount.drives_joint)
         slots.append(
@@ -463,19 +479,13 @@ def compile_robot(
                 part=library[mount.part],
                 joint=mount.drives_joint,
                 wheel_body=child,
-                driver_mount=drv_name,
-                driver_part=driver,
-                driver_channel=channel,
+                driver_mount=link.driver,
+                driver_part=library[mounts[link.driver].part],
+                driver_channel=link.channel,
                 actuator_id=mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_ACTUATOR, mount.name),
                 dof=int(model.jnt_dofadr[joint_id]),
             )
         )
-    if len(battery_mounts) != 1:
-        raise CompileError(
-            "a Fase 1 suporta exatamente uma bateria alimentando os drivers; "
-            f"achei {sorted(battery_mounts)}"
-        )
-    battery_mount = next(iter(battery_mounts))
     return Compiled(
         xml=xml,
         model=model,

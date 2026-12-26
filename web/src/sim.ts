@@ -116,7 +116,7 @@ export const sim = {
     const scheme = location.protocol === "https:" ? "wss" : "ws";
     const ws = new WebSocket(`${scheme}://${location.host}/api/simulate`);
     socket = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ robot: doc.robot, scenario: doc.scenario, duration, throttle }));
+    ws.onopen = () => ws.send(JSON.stringify({ robot: doc.robot, scenario: doc.scenario, project: doc.project, duration, throttle }));
     ws.onmessage = (event) => {
       if (socket !== ws) return;
       const message = JSON.parse(event.data as string);
@@ -142,7 +142,7 @@ export const sim = {
     ws.onerror = () => {
       if (socket !== ws || state.status === "ended" || state.status === "error") return;
       state.status = "error";
-      state.errors = [{ where: "simulate", message: "a ligação com o servidor caiu" }];
+      state.errors = [{ where: "simulate", message: "a ligação com o servidor caiu. Confira se `bancada serve` continua aberto no terminal e simule de novo" }];
       notifyMeta();
     };
     ws.onclose = () => {

@@ -13,9 +13,11 @@ from __future__ import annotations
 import math
 from typing import Literal
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from bancada.parts.schema import Battery, DCGearMotor, MotorDriver, PartBase
+from bancada.robot.fit import Frame, mount_frame, rpy_from_rotation
 from bancada.robot.schema import Length, MassValue, Robot
 
 
@@ -80,6 +82,11 @@ class WheeledSpec(BaseModel):
         return self.wheel_radius - self.chassis_height / 2
 
 
+# Folga entre o ressalto do motor e a face interna da roda: escolha de projeto, a mesma
+# de examples/robo_4_rodas.
+SHAFT_GAP = 0.004
+
+
 class DesignError(ValueError):
     pass
 
@@ -101,21 +108,44 @@ def _typed(library: dict[str, PartBase], part_id: str, kind: type, what: str) ->
     return part
 
 
+def _motor_pose(motor: PartBase, spec: WheeledSpec, x: float, sign: float) -> dict:
+    """Pose do motor com o eixo de saida na linha do eixo da roda, apontando para ela.
+
+    Peca sem ponto de fixacao de eixo nao diz para onde o eixo aponta: fica entre o
+    centro e a lateral do chassi, na altura do eixo, sem giro.
+    """
+    shaft = next((m for m in motor.mounts if m.type == "eixo_d"), None)
+    if shaft is None:
+        y = sign * spec.chassis_width / 4
+        return {"xyz": [_m(x), _m(y), _m(spec.wheel_radius)]}
+    # Referencial do eixo no robo: Z para a roda e X para baixo (chanfro embaixo).
+    # O ressalto do motor para a SHAFT_GAP da face interna da roda.
+    z = np.array([0.0, sign, 0.0])
+    down = np.array([0.0, 0.0, -1.0])
+    y = sign * (spec.track / 2 - spec.wheel_width / 2 - SHAFT_GAP)
+    target = Frame(
+        np.column_stack([down, np.cross(z, down), z]), np.array([x, y, spec.wheel_radius])
+    )
+    pose = target @ mount_frame(shaft).inverse()
+    return {
+        "xyz": [_m(v) for v in pose.pos],
+        "rpy": [f"{math.degrees(a):.6g} deg" for a in rpy_from_rotation(pose.rot)],
+    }
+
+
 def wheeled_robot(spec: WheeledSpec, library: dict[str, PartBase]) -> dict:
     """A descricao do robo no formato de arquivo (cotas em texto com unidade).
 
     Um driver para cada `channels` motores, na ordem dos eixos; todos os drivers
     na mesma bateria. O resultado valida como Robot.
     """
-    _typed(library, spec.motor, DCGearMotor, "motor")
+    motor_part = _typed(library, spec.motor, DCGearMotor, "motor")
     driver = _typed(library, spec.driver, MotorDriver, "driver")
     _typed(library, spec.battery, Battery, "bateria")
 
     axles = spec.wheels // 2
     r, half_track = spec.wheel_radius, spec.track / 2
     xs = [spec.wheelbase / 2 - i * spec.wheelbase / (axles - 1) for i in range(axles)]
-    # Motor entre o centro e a lateral do chassi, alinhado com o eixo da roda.
-    motor_y = spec.chassis_width / 4
     top = r + spec.chassis_height / 2
 
     bodies = [
@@ -164,7 +194,7 @@ def wheeled_robot(spec: WheeledSpec, library: dict[str, PartBase]) -> dict:
                     "name": f"motor_{tag}",
                     "part": spec.motor,
                     "body": "chassi",
-                    "pose": {"xyz": [_m(x), _m(sign * motor_y), _m(r)]},
+                    "pose": _motor_pose(motor_part, spec, x, sign),
                     "drives_joint": f"eixo_{tag}",
                 }
             )

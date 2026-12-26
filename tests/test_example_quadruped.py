@@ -146,8 +146,9 @@ def test_verdicts_that_assume_a_vehicle_are_not_evaluated_for_the_quadruped():
     )
     by_id = {v.test_id: v for v in assessment.verdicts}
     judged = {k for k, v in by_id.items() if v.status is not Status.NAO_AVALIADO}
-    assert judged == {"custo", "peso"}
-    assert by_id["custo"].status is Status.PASSA
+    assert judged == {"peso"}
+    # Ha peca sem preco na biblioteca: o total conhecido e so um piso, e nao da veredito.
+    assert "sem preço" in by_id["custo"].explanation
     assert by_id["peso"].status is Status.PASSA
     # 750 g de estrutura mais 8 motores, 4 drivers e a bateria.
     assert by_id["peso"].demand == pytest.approx(0.750 + 8 * 0.205 + 4 * 0.018 + 0.166)

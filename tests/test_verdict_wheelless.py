@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from bancada.io import load_robot
+from bancada.io import load_mission, load_robot, load_scenario
 from bancada.parts import load_library
 from bancada.robot.compile import compile_robot
 from bancada.robot.schema import Robot
@@ -132,3 +132,43 @@ def test_nominal_crosscheck_refuses_a_wheelless_robot():
     mission = Mission.model_validate({"name": "m"})
     with pytest.raises(ValueError, match="so existe para veiculo com rodas"):
         simulate_nominal(_pendulum("fixed"), vehicle.library(), vehicle.ramp(0.8), mission)
+
+
+@pytest.mark.parametrize("example", ["crawler_inspecao", "nadador_inspecao"])
+def test_inspection_robots_get_reasons_instead_of_an_error(example):
+    """Motor num eixo so (crawler) ou em helice (nadador): sem veredito, com motivo."""
+    folder = ROOT / "examples" / example
+    library = load_library(ROOT / "parts").parts
+    result = assess(
+        load_robot(folder / "robo.yaml"),
+        library,
+        load_scenario(folder / "cano.yaml"),
+        load_mission(folder / "missao.yaml"),
+        samples=3,
+        base_dir=folder,
+        scenario_dir=folder,
+    )
+    by_id = {v.test_id: v for v in result.verdicts}
+    speed = by_id["locomocao.velocidade"]
+    assert speed.status is Status.NAO_AVALIADO and speed.capacity is None
+    assert speed.explanation
+    assert by_id["peso"].status is not Status.NAO_AVALIADO
+
+
+@pytest.mark.parametrize(
+    ("tracks", "reason"), [(False, "motor em um eixo só"), (True, "anda sobre esteiras")]
+)
+def test_single_driven_axle_or_tracks_on_a_ramp_says_why(tracks, reason):
+    folder = ROOT / "examples" / "crawler_inspecao"
+    ramp = ROOT / "examples" / "robo_4_rodas"
+    robot = load_robot(folder / "robo.yaml")
+    design = Design(
+        robot if tracks else robot.model_copy(update={"tracks": []}),
+        load_library(ROOT / "parts").parts,
+        load_scenario(ramp / "rampa.yaml"),
+        load_mission(folder / "missao.yaml"),
+        folder,
+        ramp,
+    )
+    metrics, _ = evaluate(design)
+    assert reason in metrics["locomocao.velocidade"].reason

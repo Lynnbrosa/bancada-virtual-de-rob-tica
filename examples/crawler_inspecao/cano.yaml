@@ -1,0 +1,40 @@
+# Cano da rede de agua, 300 mm de diametro interno, drenado para inspecao, subindo
+# 2 graus, com uma lamina de agua no fundo.
+#
+# Atrito e resistencia ao rolamento sao ESTIMATIVAS de ponto de partida, nao medidas.
+# A superficie da agua no simulador e um plano horizontal parado. Num cano inclinado
+# isso e uma poca: 15 mm sob o ponto de partida, seca 0,43 m adiante e mais funda
+# para tras. Um filete escorrendo por todo o cano nao tem como ser descrito aqui.
+name: cano_300_drenado
+world:
+  type: pipe
+  inner_diameter: 300 mm
+  length: 6 m
+  angle: 2 deg
+  wall_thickness: 5 mm
+  segments: 64             # a roda (y = 95 mm) encosta no meio de uma placa, nao na quina
+  start: 1 m
+  material: parede molhada, material a definir
+  friction:
+    value: 0.3
+    unit: dimensionless
+    source:
+      note: "chute para roda de borracha em parede molhada; medir no cano real com as rodas travadas, puxando até escorregar"
+    confidence: estimado
+    tol_rel: 0.5
+  rolling_resistance:      # braco de alavanca b: torque de rolamento = b * forca normal
+    value: 1
+    unit: mm
+    source:
+      note: "chute de ordem de grandeza para roda de borracha em parede molhada com pouco depósito; sem ensaio"
+    confidence: estimado
+    tol_rel: 1.0
+  water:
+    level: 15 mm           # acima da geratriz de baixo, sob o ponto de partida
+    density:
+      value: 998
+      unit: kg/m^3
+      source:
+        note: "água doce limpa a 20 °C, valor de tabela arredondado"
+      confidence: estimado
+      tol_rel: 0.05

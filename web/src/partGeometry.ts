@@ -4,12 +4,19 @@
 // calculada aqui, todas vem do servidor em SI.
 
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { EnvelopeShape, Part, Placement } from "./types";
 
 // Referencial -> matriz: colunas X, Y, Z e a origem.
 export function placementMatrix(at: Placement): THREE.Matrix4 {
   const [x, y, z] = [at.x, at.y, at.z].map((v) => new THREE.Vector3(v[0], v[1], v[2]));
   return new THREE.Matrix4().makeBasis(x, y, z).setPosition(at.pos[0], at.pos[1], at.pos[2]);
+}
+
+// Cilindro de z = 0 a z = length. O do three.js tem o eixo em Y: gira para Z e sobe
+// meio comprimento.
+function roundBar(radius: number, length: number): THREE.BufferGeometry {
+  return new THREE.CylinderGeometry(radius, radius, length, 40).rotateX(Math.PI / 2).translate(0, 0, length / 2);
 }
 
 function shapeGeometry(shape: EnvelopeShape): THREE.BufferGeometry {
@@ -19,11 +26,7 @@ function shapeGeometry(shape: EnvelopeShape): THREE.BufferGeometry {
     const [sx, sy, sz] = shape.size;
     geometry = new THREE.BoxGeometry(sx, sy, sz).translate(0, 0, sz / 2);
   } else if (shape.flat === null) {
-    // O cilindro do three.js tem o eixo em Y: gira para Z e sobe meio comprimento.
-    const r = shape.diameter / 2;
-    geometry = new THREE.CylinderGeometry(r, r, shape.length, 40)
-      .rotateX(Math.PI / 2)
-      .translate(0, 0, shape.length / 2);
+    geometry = roundBar(shape.diameter / 2, shape.length);
   } else {
     // Eixo D: circulo cortado por uma corda em x = flat - r (a face do chanfro fica
     // a `flat` do lado oposto, que esta em x = -r), extrudado em +Z.
@@ -33,7 +36,15 @@ function shapeGeometry(shape: EnvelopeShape): THREE.BufferGeometry {
     const profile = new THREE.Shape();
     profile.absarc(0, 0, r, half, 2 * Math.PI - half, false);
     profile.closePath();
-    geometry = new THREE.ExtrudeGeometry(profile, { depth: shape.length, bevelEnabled: false, curveSegments: 32 });
+    // O chanfro ocupa so os ultimos `flat_length` da ponta (z = length); o resto do
+    // eixo e redondo. Os dois trechos saem numa geometria so: uma por forma do corpo.
+    const cutLength = Math.min(shape.flat_length ?? shape.length, shape.length);
+    const round = shape.length - cutLength;
+    geometry = new THREE.ExtrudeGeometry(profile, { depth: cutLength, bevelEnabled: false, curveSegments: 32 });
+    if (round > 1e-6) {
+      geometry.translate(0, 0, round);
+      geometry = mergeGeometries([roundBar(r, round).toNonIndexed(), geometry]);
+    }
   }
   return geometry.applyMatrix4(placementMatrix(shape.at));
 }

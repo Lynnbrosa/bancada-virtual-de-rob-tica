@@ -1,0 +1,94 @@
+# Raspberry Pi Camera Module 3 Wide (sensor Sony IMX708).
+# Valores lidos da pagina de documentacao da camera da Raspberry Pi em 2026-12-25.
+# Resolucao: o sensor tem 4608 x 2592 pixels, mas a pagina so da taxa de quadros para
+# os modos de video. Aqui vai o maior modo com taxa publicada: 2304 x 1296 a 56 Hz,
+# metade exata da resolucao cheia nos dois lados.
+# Atencao: com 102 graus na horizontal, a camera de furo da fx = 933 px; com 67 graus na
+# vertical, fy = 979 px. Os 5% de diferenca sao distorcao da lente grande angular, que o
+# modelo de camera de furo nao tem: calibre a camera real antes de medir com ela.
+# `shutter` ficou de fora: a pagina nao diz o tipo de obturador deste modulo.
+id: raspberrypi.camera-module-3-wide
+category: camera
+manufacturer: Raspberry Pi
+model: "Camera Module 3 Wide"
+description: Camera CSI grande angular, sensor Sony IMX708, foco motorizado (aprox. 5 cm ao infinito).
+review_status: nao_revisado
+datasheet_url: https://www.raspberrypi.com/documentation/accessories/camera.html
+resolution_horizontal: 2304
+resolution_vertical: 1296
+frame_rate:
+  value: 56
+  unit: Hz
+  source:
+    url: "https://www.raspberrypi.com/documentation/accessories/camera.html"
+    note: "modo de video 2304 x 1296p56, sem HDR"
+  confidence: datasheet
+fov_horizontal:
+  value: 102
+  unit: deg
+  source:
+    url: "https://www.raspberrypi.com/documentation/accessories/camera.html"
+    note: "campo do sensor inteiro; supoe-se que o modo 2304 x 1296 le o sensor inteiro"
+  confidence: datasheet
+fov_vertical:
+  value: 67
+  unit: deg
+  source:
+    url: "https://www.raspberrypi.com/documentation/accessories/camera.html"
+    note: "campo do sensor inteiro; supoe-se que o modo 2304 x 1296 le o sensor inteiro"
+  confidence: datasheet
+focal_length:
+  value: 2.75
+  unit: mm
+  source: {url: "https://www.raspberrypi.com/documentation/accessories/camera.html"}
+  confidence: datasheet
+supply_voltage:
+  value: 3.3
+  unit: V
+  source:
+    url: "https://www.raspberrypi.com/documentation/accessories/camera.html"
+    note: "pino 3V3 do conector CSI (tabela de pinos)"
+  confidence: datasheet
+supply_current:
+  # A documentacao nao traz a corrente.
+  value: 250
+  unit: mA
+  source:
+    note: "chute de ordem de grandeza, sem fonte: a pagina da camera nao informa a corrente. Medir antes de dimensionar a alimentacao."
+  confidence: estimado
+  tol_rel: 1.0
+interface: CSI
+mass:
+  value: 4
+  unit: g
+  source: {url: "https://www.raspberrypi.com/documentation/accessories/camera.html"}
+  confidence: datasheet
+frame: >-
+  Origem no centro da face de tras da placa. +Z sai pela lente (eixo optico).
+  +X ao longo do lado de 25 mm.
+envelope:
+  - shape: box
+    name: modulo
+    size_x: {value: 25, unit: mm, source: {url: "https://www.raspberrypi.com/documentation/accessories/camera.html", note: "a pagina diz 'around'"}, confidence: datasheet}
+    size_y: {value: 24, unit: mm, source: {url: "https://www.raspberrypi.com/documentation/accessories/camera.html", note: "a pagina diz 'around'"}, confidence: datasheet}
+    size_z: {value: 12.4, unit: mm, source: {url: "https://www.raspberrypi.com/documentation/accessories/camera.html", note: "a pagina diz 'around'"}, confidence: datasheet}
+    at:
+      xyz: [0, 0, 0]
+      unit: mm
+      source: {note: "convencao do referencial desta peca; a lente fica fora do centro da placa e essa cota nao esta aqui"}
+      confidence: estimado
+# So os pinos com tensao publicada. Os pares D-PHY (dados e clock) vao no cabo flat e a
+# pagina nao da o nivel eletrico deles.
+pins:
+  - name: 3V3
+    terminal: csi
+    role: alimentacao
+    direction: entrada
+    required: true
+    voltage_min: {value: 3.3, unit: V, source: {url: "https://www.raspberrypi.com/documentation/accessories/camera.html", note: "tensao nominal; a pagina nao da a faixa"}, confidence: datasheet}
+    voltage_max: {value: 3.3, unit: V, source: {url: "https://www.raspberrypi.com/documentation/accessories/camera.html", note: "tensao nominal; a pagina nao da a faixa"}, confidence: datasheet}
+  - name: GND
+    terminal: csi
+    role: terra
+    direction: passivo
+    required: true

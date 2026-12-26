@@ -117,7 +117,8 @@ def max_incline(case: VehicleCase) -> InclineLimits:
     tipping = math.atan2(case.com_from_rear, case.com_height)
     traction = math.atan(case.friction)
     ratio = n * force / (case.mass * case.gravity)
-    torque = math.asin(ratio) if ratio < 1 else math.pi / 2
+    # Forca negativa: o motor nao vence nem o proprio atrito, e o limite de torque e zero.
+    torque = math.asin(max(ratio, 0.0)) if ratio < 1 else math.pi / 2
 
     lo, hi = 0.0, tipping
     if _surplus(case, hi, force) >= 0:

@@ -547,7 +547,7 @@ def test_catalog_filters_by_text_and_category_and_draws_thumbnails(server, brows
     listed = page.get_by_test_id("palette-list")
     page.get_by_test_id(f"part-{MOTOR}").wait_for()
     total = int(listed.get_attribute("data-count"))
-    assert total == 4 + 27 + 1  # reais (com o material PLA), ficticias e o cubo do teste
+    assert total == 5 + 27 + 1  # reais (com o material PLA e a camera), ficticias e o cubo do teste
     assert page.locator("[data-testid^='part-']").count() == total
 
     # Texto: modelo ou fabricante.
@@ -821,7 +821,7 @@ def test_the_view_tabs_switch_and_simulating_returns_to_the_3d_view(server, brow
     page, _, problems = open_page(browser, server)
     open_example(page)
     tabs = page.get_by_role("tablist", name="Vistas do projeto").get_by_role("tab")
-    assert tabs.count() == 3
+    assert tabs.count() == 4  # 3D, Eletrica, Oficina e Multidao
     assert tabs.nth(0).inner_text() == "Vista 3D" and tabs.nth(1).inner_text() == "Elétrica"
     workshop = page.get_by_test_id("view-tab-oficina")
     # A oficina tem a sua propria bateria de testes (tests/test_e2e_oficina.py).

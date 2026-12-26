@@ -38,9 +38,9 @@ def test_crawler_compiles_inside_the_flooded_muddy_pipe(compiled):
     wall = compiled.model.geom("pipe_0")
     assert wall.priority[0] == 1 and wall.condim[0] == 6
     assert wall.friction == pytest.approx([0.3, 0.005, 0.003])
-    # Nasce apoiado na parede curva, nao dentro dela: 110 mm de meia largura
-    # (conservadora: a maior meia dimensao do chassi) num cano de 400 mm.
-    assert compiled.world.origin[2] == pytest.approx(pipe_wall_height(0.4, 0.11))
+    # Nasce apoiado na parede curva, nao dentro dela: 127 mm de meia largura
+    # (conservadora: centro da roda a 92 mm mais o raio de 35 mm) num cano de 400 mm.
+    assert compiled.world.origin[2] == pytest.approx(pipe_wall_height(0.4, 0.127))
     assert compiled.world.approximate
 
 

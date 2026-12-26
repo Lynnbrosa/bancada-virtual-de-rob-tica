@@ -7,9 +7,17 @@ material e da geometria quando nao informadas (Fase 1).
 
 from __future__ import annotations
 
+from pathlib import PurePosixPath
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from bancada.cad.schema import PecaDoc
 from bancada.core.quantity import quantity_of
@@ -27,6 +35,8 @@ Vec3Length = tuple[Length, Length, Length]
 Vec3Angle = tuple[Angle, Angle, Angle]
 DragCoefficient = quantity_of("dimensionless")
 ReferenceArea = quantity_of("m^2")
+PropellerCoefficient = quantity_of("dimensionless")
+TrackTorque = quantity_of("N*m")
 
 
 class Pose(BaseModel):
@@ -78,6 +88,54 @@ class Solid(BaseModel):
 Geometry = Annotated[Box | Cylinder | Sphere | Mesh | Solid, Field(discriminator="shape")]
 
 
+class Propeller(BaseModel):
+    """Helice no corpo, girando na junta (hinge) que liga o corpo ao pai. O modelo de
+    empuxo e torque, com os sinais e os limites, esta em physics/propeller.py."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    diameter: Length
+    # K_T e K_Q em aguas abertas com avanco nulo (J = 0).
+    thrust_coefficient: PropellerCoefficient
+    torque_coefficient: PropellerCoefficient
+    # Avanco J em que o empuxo (e o torque) chega a zero: define a reta K(J). Sem ele
+    # o coeficiente e constante, o que so vale com a helice parada na agua.
+    thrust_zero_advance: PropellerCoefficient | None = None
+    torque_zero_advance: PropellerCoefficient | None = None
+    # Mao da helice: "right" empurra no sentido do eixo da junta com giro positivo.
+    hand: Literal["right", "left"]
+
+    @model_validator(mode="after")
+    def _positive(self) -> Propeller:
+        if self.diameter <= 0:
+            raise ValueError("diâmetro da hélice tem que ser maior que zero")
+        for name in ("thrust_zero_advance", "torque_zero_advance"):
+            value = getattr(self, name)
+            if value is not None and value.si <= 0:
+                raise ValueError(f"{name} tem que ser maior que zero")
+        return self
+
+
+class Visual(BaseModel):
+    """Desenho detalhado do corpo (GLB em metros, no referencial do corpo). So aparencia:
+    massa, colisao, empuxo e arrasto continuam saindo de `geometry`. Em `note` vai o que
+    o desenho mostra e a fisica nao tem, para a tela dizer ao usuario."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    file: str
+    note: str | None = None
+
+    @field_validator("file")
+    @classmethod
+    def _inside_project(cls, value: str) -> str:
+        path = PurePosixPath(value)
+        outside = path.is_absolute() or ".." in path.parts or "\\" in value or ":" in value
+        if outside or path.suffix.lower() != ".glb":
+            raise ValueError("o desenho do corpo tem que ser um arquivo .glb dentro do projeto")
+        return value
+
+
 class Body(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -94,6 +152,10 @@ class Body(BaseModel):
     # cenario com fluido, exige drag_coefficient.
     drag_coefficient: DragCoefficient | None = None
     reference_area: ReferenceArea | None = None
+    # Helice (physics/propeller.py). A geometria do corpo e so o cubo: as pas nao
+    # colidem, e o arrasto delas ja esta em K_T.
+    propeller: Propeller | None = None
+    visual: Visual | None = None
 
 
 class Joint(BaseModel):
@@ -118,6 +180,30 @@ class Mount(BaseModel):
     pose: Pose = Pose()
     # Para atuadores: a junta que a peca aciona.
     drives_joint: str | None = None
+
+
+class Track(BaseModel):
+    """Esteira: cinta em volta de duas rodas de mesmo raio, presas ao mesmo corpo. O raio
+    da roda e o da face de fora da cinta. O modelo e os limites estao em robot/tracks.py."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    wheels: tuple[str, str]
+    belt_mass: MassValue
+    # Roletes virtuais entre as rodas: mais roletes, vao menor entre apoios. Acima de 12
+    # a forca de giro no lugar se afasta da conta (ver robot/tracks.py).
+    rollers: int = Field(default=9, ge=3, le=12)
+    # Atrito interno da esteira, visto na roda motriz.
+    friction_torque: TrackTorque | None = None
+
+    @model_validator(mode="after")
+    def _positive(self) -> Track:
+        if self.belt_mass <= 0:
+            raise ValueError("massa da cinta tem que ser maior que zero")
+        if self.friction_torque is not None and self.friction_torque.si < 0:
+            raise ValueError("atrito interno da esteira não pode ser negativo")
+        return self
 
 
 class Wire(BaseModel):
@@ -148,6 +234,7 @@ class Robot(BaseModel):
     joints: list[Joint] = []
     mounts: list[Mount] = []
     wires: list[Wire] = []
+    tracks: list[Track] = []
     # Pecas da oficina embutidas no documento, pelo nome (Fase 6B). O documento do
     # robo fica completo sozinho; a mesma peca pode ser usada por varios corpos.
     pieces: dict[str, PecaDoc] = {}

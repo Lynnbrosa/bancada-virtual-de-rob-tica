@@ -22,7 +22,7 @@ Só peças reais da biblioteca: 3 motorredutores Pololu 37D 12 V 50:1 com encode
 - Elos de 200 mm: a ponta chega a 400 mm do eixo do ombro, que fica 110 mm acima do tampo.
 - Carga na ponta: 100 g.
 - Massa total: 1,467 kg (0,650 kg de estrutura, com a carga, e 0,817 kg de peças).
-- Braço esticado na horizontal: 1,07 N·m no ombro. Passa do torque de carga contínua do motor (0,98 N·m) e fica abaixo do torque de motor travado (2,06 N·m). O braço segura a carga no alcance máximo, mas não deve ficar parado ali.
+- Braço esticado na horizontal: 1,06 N·m no ombro. Passa do torque de carga contínua do motor (0,98 N·m) e fica abaixo do torque de motor travado (2,06 N·m). O braço segura a carga no alcance máximo, mas não deve ficar parado ali.
 
 ## O que a simulação mostra
 
@@ -30,9 +30,9 @@ O alvo do exemplo é a ponta em (220, 120, 180) mm, a 0,26 m do ombro.
 
 1. A cinemática inversa (`control/ik.py`) acha os ângulos das três juntas, com resíduo abaixo de 1 µm.
 2. Um PID por junta (`control/pid.py`) leva as juntas a esses ângulos em 2 s pelo laço completo, com bateria, driver e motor.
-3. Aos 4 s, fim da simulação do exemplo, a ponta está a 0,14 mm do alvo. A tolerância publicada é 2 mm.
+3. Aos 4 s, fim da simulação do exemplo, a ponta está a 0,13 mm do alvo. A tolerância publicada é 2 mm.
 
-O erro ainda está caindo aos 4 s. Numa simulação de 20 s, ele chega a 1,5 mm logo depois do fim do movimento (aos 2,5 s), cai para 0,14 mm aos 4 s e fica abaixo de 0,001 mm a partir dos 10 s.
+O erro ainda está caindo aos 4 s. Numa simulação de 20 s, ele chega a 1,5 mm logo depois do fim do movimento (aos 2,5 s), cai para 0,13 mm aos 4 s e fica abaixo de 0,001 mm a partir dos 10 s.
 
 Para segurar a pose, o motor do ombro pede 1,36 A e o do cotovelo 0,49 A. O torque de cada motor confere com o da gravidade na junta, dentro do atrito do motorredutor (`tests/test_example_arm.py`).
 

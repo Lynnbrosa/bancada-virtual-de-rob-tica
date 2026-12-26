@@ -4,6 +4,7 @@
 import type {
   ApiError,
   CheckResult,
+  CompilingPiece,
   Doc,
   FitEnd,
   FitResult,
@@ -61,7 +62,7 @@ async function request(path: string, body?: unknown, signal?: AbortSignal): Prom
     });
   } catch (exc) {
     if ((exc as Error).name === "AbortError") throw exc;
-    throw new ApiFailure([{ where: "servidor", message: "sem resposta do servidor local" }]);
+    throw new ApiFailure([{ where: "servidor", message: "sem resposta do servidor local. Confira se `bancada serve` continua aberto no terminal e recarregue a página" }]);
   }
   if (!reply.ok) {
     let detail: unknown = null;
@@ -81,18 +82,26 @@ const json = async <T>(path: string, body?: unknown, signal?: AbortSignal): Prom
 export const api = {
   parts: () => json<Part[]>("/api/parts"),
   projects: () => json<string[]>("/api/projects"),
-  project: (name: string) =>
+  project: (name: string, signal?: AbortSignal) =>
     json<{ robot: Robot; scenario: Json | null; mission: Json | null }>(
       `/api/projects/${encodeURIComponent(name)}`,
+      undefined,
+      signal,
     ),
   importText: async (text: string) => (await json<{ document: Json }>("/api/import", { text })).document,
   exportYaml: async (document: unknown) => (await request("/api/export", { document })).text(),
   wheeled: async (spec: Json) => (await json<{ robot: Robot }>("/api/template/wheeled", spec)).robot,
   check: (doc: Doc, signal?: AbortSignal) =>
-    json<CheckResult>("/api/check", { robot: doc.robot, scenario: doc.scenario }, signal),
+    json<CheckResult>("/api/check", { robot: doc.robot, scenario: doc.scenario, project: doc.project }, signal),
+  // Mesma resposta, sem a decomposicao da colisao: serve so para desenhar e listar.
+  draft: (doc: Doc, signal?: AbortSignal) =>
+    json<CheckResult>("/api/scene", { robot: doc.robot, scenario: doc.scenario, project: doc.project }, signal),
   // Malha de desenho dos corpos feitos na oficina (`shape: solido`).
-  meshes: (robot: Robot, signal?: AbortSignal) =>
-    json<MeshesResult>("/api/robot/meshes", { document: robot }, signal),
+  meshes: (robot: Robot, project: string | undefined, signal?: AbortSignal) =>
+    json<MeshesResult>("/api/robot/meshes", { document: robot, project }, signal),
+  // O que o servidor esta construindo agora: so para dizer na tela o que demora.
+  compiling: async (signal?: AbortSignal) =>
+    (await json<{ active: CompilingPiece[] }>("/api/compiling", undefined, signal)).active,
   // Achados das ligacoes eletricas, sem compilar: a vista eletrica chama a cada fio.
   wiring: (robot: Robot, signal?: AbortSignal) => json<WiringResult>("/api/wiring", { document: robot }, signal),
   // Fios de terminal viram fios de pino, com ids novos. So ao carregar um documento.

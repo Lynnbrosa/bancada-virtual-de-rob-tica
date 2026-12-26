@@ -12,6 +12,7 @@ from bancada.power.bus import BusInputs, BusParams, solve_bus
 from bancada.power.thermal import ThermalNode
 from bancada.robot.compile import compile_robot
 from bancada.sim.incline import climb, vehicle_case
+from bancada.sim.run import run
 from tests import vehicle
 
 
@@ -39,6 +40,48 @@ def test_cruise_matches_the_simulation(mass, friction, degrees):
     # A carga consumida cresce na taxa da corrente da bateria.
     rate = (trace.consumed_charge[-1] - trace.consumed_charge[-1001]) / 1.0
     assert rate == pytest.approx(expected.battery_current, rel=0.01)
+
+
+@pytest.mark.parametrize("duty", [1.0, 0.3, 0.0])
+def test_descent_matches_the_closed_form_and_creates_no_energy(duty):
+    """12 kg descendo 15 graus: o peso empurra os quatro motores. Por roda,
+    m g sen(th) r / n = Kt I0 + (Ke^2 / Kt) |I|, e a malha da a velocidade:
+    Ke w = d V + Rt |I|, com V = Voc + R_int n d |I|. Antes, o motor convertia em
+    eletricidade 4,8 vezes o que o peso entregava."""
+    compiled = compile_robot(
+        vehicle.robot("12 kg"), vehicle.library(), vehicle.ramp(1.5, "-15 deg")
+    )
+    before = compiled.model.dof_frictionloss.copy()
+    case = vehicle_case(compiled)
+    n = 4
+    weight = case.mass * case.gravity * math.sin(math.radians(15))
+    load = weight * case.wheel_radius / n - case.kt * case.no_load_current
+    current = load * case.kt / case.ke**2
+    bus = case.open_circuit_voltage + case.battery_resistance * n * duty * current
+    speed = (duty * bus + case.total_resistance * current) / case.ke
+    trace = run(compiled, lambda t, w: np.full(n, duty * min(t / 0.5, 1.0)), 3.0)
+    last = _steady(trace)
+    velocity = trace.uphill_velocity[last].mean()
+    assert trace.motor_current[last].mean() == pytest.approx(-current, rel=0.01)
+    assert trace.motor_speed[last].mean() == pytest.approx(speed, rel=0.01)
+    # 0,2 mm/s: o contato do pneu no MuJoCo escorrega um pouco sob carga.
+    assert velocity == pytest.approx(speed * case.wheel_radius, rel=0.01, abs=2e-4)
+    converted = -case.ke * (trace.motor_speed * trace.motor_current)[last].sum(axis=1).mean()
+    assert 0 < converted < weight * velocity
+    # A simulacao nao deixa o atrito do ultimo passo no modelo compilado.
+    np.testing.assert_array_equal(compiled.model.dof_frictionloss, before)
+
+
+def test_reversed_command_holds_without_shaking():
+    # Comando fraco morro acima numa rampa que ele nao vence: a carga leva o motor
+    # para tras contra o comando, e a perda da caixa segura. A roda nao pode tremer. Sem
+    # a perda ela descia a 1,6 rad/s; sobra o escorregamento do atrito seco regularizado
+    # do MuJoCo (0,05 rad/s, 2 mm/s).
+    compiled = compile_robot(vehicle.robot("12 kg"), vehicle.library(), vehicle.ramp(1.5, "15 deg"))
+    trace = run(compiled, lambda t, w: np.full(4, 0.2 * min(t / 0.5, 1.0)), 3.0)
+    last = _steady(trace)
+    assert np.abs(trace.motor_speed[last]).max() < 0.1
+    assert np.ptp(trace.motor_speed[last]) < 0.01
 
 
 def test_cruise_reports_when_the_motor_cannot_hold_the_load():

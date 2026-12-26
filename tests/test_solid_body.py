@@ -1,6 +1,8 @@
 """Fase 6B, item 8: peca da oficina como corpo do robo, na simulacao."""
 
 import math
+import os
+from pathlib import Path
 
 import mujoco
 import numpy as np
@@ -8,13 +10,24 @@ import pytest
 
 pytest.importorskip("build123d", exc_type=ImportError)
 
+from bancada.io import load_robot, load_scenario
+from bancada.parts import load_library
 from bancada.robot.compile import CompileError, build_mjcf, compile_robot
 from bancada.robot.schema import Robot
-from bancada.robot.solid import MIN_HULL_FILL, build_solid_body
+from bancada.robot.solid import ENV_HULL_CACHE_DIR, MIN_HULL_FILL, build_solid_body
 from bancada.sim.incline import climb
 from tests import vehicle
 
 MATERIAL = "teste.material-ficticio"
+ROOT = Path(__file__).parent.parent
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _own_hull_cache(tmp_path_factory):
+    """Cascas numa pasta vazia: aqui o CoACD roda de verdade, sem cache do usuario."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv(ENV_HULL_CACHE_DIR, str(tmp_path_factory.mktemp("cascas")))
+        yield
 
 
 def density(library) -> float:
@@ -187,3 +200,32 @@ def test_same_piece_is_built_once():
     assert build_solid_body(doc, library) is build_solid_body(doc, library)
     other = doc.model_copy(update={"name": "cantoneira_2"})
     assert build_solid_body(other, library) is not build_solid_body(doc, library)
+
+
+@pytest.mark.skipif(
+    os.environ.get("BANCADA_SLOW") != "1", reason="decomposicao real; rode com BANCADA_SLOW=1"
+)
+def test_real_brackets_and_hubs_keep_only_the_wheels_on_the_ground():
+    """robo_completo.yaml com suportes e cubos decompostos de verdade (cerca de 1 min).
+    A sobra medida em 2026-12-24 foi 2,4% no cubo e 2,9% no suporte; com os parametros
+    padrao do CoACD era 3,1% e 4,7%."""
+    folder = ROOT / "examples" / "robo_4_rodas_oficina"
+    library = load_library(ROOT / "parts").parts
+    robot = load_robot(folder / "robo_completo.yaml")
+    model = compile_robot(
+        robot, library, load_scenario(folder / "rampa.yaml"), base_dir=folder
+    ).model
+    for name in ("cubo_d", "suporte_motor"):
+        body = build_solid_body(robot.pieces[name], library)
+        assert len(body.hulls) >= 2
+        assert 0 <= body.collision_excess < 0.05, name
+    data = mujoco.MjData(model)
+    touching = set()
+    for _ in range(1500):
+        mujoco.mj_step(model, data)
+        for contact in data.contact[: data.ncon]:
+            touching |= {
+                mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, model.geom_bodyid[g])
+                for g in (contact.geom1, contact.geom2)
+            }
+    assert touching == {"world", "roda_de", "roda_dd", "roda_te", "roda_td"}

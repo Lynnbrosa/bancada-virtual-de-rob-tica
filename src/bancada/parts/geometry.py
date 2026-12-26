@@ -163,6 +163,30 @@ class EnvelopeCylinder(BaseModel):
 EnvelopeShape = Annotated[EnvelopeBox | EnvelopeCylinder, Field(discriminator="shape")]
 
 
+def envelope_center(shapes: list[EnvelopeBox | EnvelopeCylinder]) -> Vec3:
+    """Centro de massa do corpo de reserva, no referencial da peca, em metros.
+
+    Media dos centros das formas ponderada pelo volume: supoe densidade uniforme,
+    porque a peca nao informa onde fica o centro de massa. Num motorredutor, com caixa
+    de metal e encoder leve, o centro real fica um pouco mais perto da flange. Sem
+    envelope, a origem da peca.
+    """
+    total, center = 0.0, [0.0, 0.0, 0.0]
+    for s in shapes:
+        if isinstance(s, EnvelopeBox):
+            volume, height = s.size_x.si * s.size_y.si * s.size_z.si, s.size_z.si
+        else:
+            volume, height = math.pi * s.diameter.si**2 / 4 * s.length.si, s.length.si
+        # As duas formas crescem em +Z a partir da origem de `at`.
+        z = s.at.rotation()[2]
+        for i in range(3):
+            center[i] += volume * (s.at.xyz_si[i] + z[i] * height / 2)
+        total += volume
+    if total == 0.0:
+        return (0.0, 0.0, 0.0)
+    return (center[0] / total, center[1] / total, center[2] / total)
+
+
 class MountType(StrEnum):
     EIXO_D = "eixo_d"
     FURO_D = "furo_d"

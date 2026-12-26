@@ -1,0 +1,150 @@
+# Nadador de inspecao: percorre o cano cheio de agua com duas helices contrarrotativas.
+# Pecas reais da biblioteca nos motores, no driver e na bateria. Casco, quilha, cubos
+# e helices sao escolhas de projeto (nao ha peca de helice nem de casco na biblioteca).
+#
+# Os motores NAO sao estanques: ficam dentro do casco selado, e cada eixo precisa de
+# um retentor. O atrito do retentor nao entra na conta.
+#
+# Poses no referencial do robo: x para a frente, z para cima. O casco fica em z = 89 mm
+# para nascer no eixo do cano de 300 mm (o robo nasce 61 mm acima da geratriz de
+# baixo; ver o README). Massa do casco e posicao da quilha: conta no README.
+schema_version: 2
+name: nadador_inspecao
+bodies:
+  # Quilha de aco por fora do casco (52,8 cm3 a 7850 kg/m3): poe o centro de massa
+  # abaixo do centro de empuxo. E a raiz do robo porque o referencial dela e o do robo (o
+  # do casco tem z ao longo do cilindro, e a simulacao le a inclinacao no z da raiz).
+  - name: quilha
+    geometry: {shape: box, size: [110 mm, 40 mm, 12 mm]}
+    pose: {xyz: [74.93 mm, 0 mm, 23 mm]}
+    visual:
+      file: modelo/quilha.glb
+      note: "A física usa a barra cheia de 110 x 40 x 12 mm: rebaixos, calços e parafusos são só desenho."
+    mass: 414.5 g
+  # Casco de 120 mm de diametro e 240 mm de comprimento, eixo ao longo de x. A massa
+  # e a do casco vazio mais o lastro interno, que fecha a flutuabilidade neutra.
+  - name: casco
+    geometry: {shape: cylinder, radius: 60 mm, length: 240 mm}
+    pose: {xyz: [0 mm, 0 mm, 89 mm], rpy: [0 deg, 90 deg, 0 deg]}
+    visual:
+      file: modelo/casco.glb
+      note: "A física usa um cilindro cheio de 120 x 240 mm e hélices abertas: domo, câmera, berço, retentores, conector sem cabo e aro de proteção são só desenho."
+    mass: 1739.52 g
+    drag_coefficient:
+      value: 0.85
+      unit: dimensionless
+      source:
+        note: "cilindro de faces planas em escoamento axial, comprimento de 2 diametros: ordem de grandeza, nao conferida em fonte nem em ensaio; medir com ensaio de reboque"
+      confidence: estimado
+      tol_rel: 0.3
+  # O corpo da helice e so o cubo; as pas nao colidem com nada na simulacao.
+  - name: helice_e
+    geometry: {shape: cylinder, radius: 8 mm, length: 16 mm}
+    pose: {xyz: [-135 mm, 42 mm, 89 mm], rpy: [0 deg, 90 deg, 0 deg]}
+    visual:
+      file: modelo/helice_e.glb
+      note: "A física usa o cubo e os coeficientes de uma hélice aberta de 5 pás: a forma das pás é só desenho."
+    mass: 10 g
+    propeller:
+      diameter: 80 mm
+      hand: left
+      thrust_coefficient:
+        value: 0.468
+        unit: dimensionless
+        source:
+          url: "https://ocw.mit.edu/courses/2-611-marine-power-and-propulsion-fall-2006/b921c150102f7aaad1edb11b826e119d_03kt_kq_design.pdf"
+          page: 2
+          note: "lido do grafico da serie B de Wageningen, 5 pas, area 0,75, P/D 1,0, curva Kt em J = 0"
+        confidence: estimado
+        tol_rel: 0.2
+      torque_coefficient:
+        value: 0.069
+        unit: dimensionless
+        source:
+          url: "https://ocw.mit.edu/courses/2-611-marine-power-and-propulsion-fall-2006/b921c150102f7aaad1edb11b826e119d_03kt_kq_design.pdf"
+          page: 2
+          note: "lido do grafico da serie B de Wageningen, 5 pas, area 0,75, P/D 1,0, curva 10 Kq em J = 0 (0,69)"
+        confidence: estimado
+        tol_rel: 0.2
+      thrust_zero_advance:
+        value: 1.06
+        unit: dimensionless
+        source:
+          url: "https://ocw.mit.edu/courses/2-611-marine-power-and-propulsion-fall-2006/b921c150102f7aaad1edb11b826e119d_03kt_kq_design.pdf"
+          page: 2
+          note: "lido do grafico da serie B de Wageningen, 5 pas, area 0,75, P/D 1,0, J em que Kt chega a zero"
+        confidence: estimado
+        tol_rel: 0.1
+      torque_zero_advance:
+        value: 1.13
+        unit: dimensionless
+        source:
+          url: "https://ocw.mit.edu/courses/2-611-marine-power-and-propulsion-fall-2006/b921c150102f7aaad1edb11b826e119d_03kt_kq_design.pdf"
+          page: 2
+          note: "lido do grafico da serie B de Wageningen, 5 pas, area 0,75, P/D 1,0, J em que Kq chega a zero"
+        confidence: estimado
+        tol_rel: 0.1
+  - name: helice_d
+    geometry: {shape: cylinder, radius: 8 mm, length: 16 mm}
+    pose: {xyz: [-135 mm, -42 mm, 89 mm], rpy: [0 deg, 90 deg, 0 deg]}
+    visual:
+      file: modelo/helice_d.glb
+      note: "A física usa o cubo e os coeficientes de uma hélice aberta de 5 pás: a forma das pás é só desenho."
+    mass: 10 g
+    propeller:
+      diameter: 80 mm
+      hand: right
+      thrust_coefficient:
+        value: 0.468
+        unit: dimensionless
+        source:
+          url: "https://ocw.mit.edu/courses/2-611-marine-power-and-propulsion-fall-2006/b921c150102f7aaad1edb11b826e119d_03kt_kq_design.pdf"
+          page: 2
+          note: "lido do grafico da serie B de Wageningen, 5 pas, area 0,75, P/D 1,0, curva Kt em J = 0"
+        confidence: estimado
+        tol_rel: 0.2
+      torque_coefficient:
+        value: 0.069
+        unit: dimensionless
+        source:
+          url: "https://ocw.mit.edu/courses/2-611-marine-power-and-propulsion-fall-2006/b921c150102f7aaad1edb11b826e119d_03kt_kq_design.pdf"
+          page: 2
+          note: "lido do grafico da serie B de Wageningen, 5 pas, area 0,75, P/D 1,0, curva 10 Kq em J = 0 (0,69)"
+        confidence: estimado
+        tol_rel: 0.2
+      thrust_zero_advance:
+        value: 1.06
+        unit: dimensionless
+        source:
+          url: "https://ocw.mit.edu/courses/2-611-marine-power-and-propulsion-fall-2006/b921c150102f7aaad1edb11b826e119d_03kt_kq_design.pdf"
+          page: 2
+          note: "lido do grafico da serie B de Wageningen, 5 pas, area 0,75, P/D 1,0, J em que Kt chega a zero"
+        confidence: estimado
+        tol_rel: 0.1
+      torque_zero_advance:
+        value: 1.13
+        unit: dimensionless
+        source:
+          url: "https://ocw.mit.edu/courses/2-611-marine-power-and-propulsion-fall-2006/b921c150102f7aaad1edb11b826e119d_03kt_kq_design.pdf"
+          page: 2
+          note: "lido do grafico da serie B de Wageningen, 5 pas, area 0,75, P/D 1,0, J em que Kq chega a zero"
+        confidence: estimado
+        tol_rel: 0.1
+joints:
+  - {name: fixa_casco, type: fixed, parent: quilha, child: casco}
+  # Eixos opostos com maos opostas: ciclo positivo nos dois motores empurra para a
+  # frente, as helices giram em sentidos contrarios e os torques se cancelam.
+  - {name: eixo_e, type: hinge, parent: casco, child: helice_e, axis: [0, 0, -1]}
+  - {name: eixo_d, type: hinge, parent: casco, child: helice_d, axis: [0, 0, 1]}
+mounts:
+  - {name: bateria, part: generico.lipo-3s-2200mah-30c, body: casco, pose: {xyz: [50 mm, 0 mm, 54 mm]}}
+  - {name: driver, part: pololu.dual-vnh5019-shield, body: casco, pose: {xyz: [40 mm, 0 mm, 89 mm]}}
+  - {name: motor_e, part: pololu.37d-12v-50-1-encoder, body: casco, pose: {xyz: [-118 mm, 35 mm, 89 mm], rpy: [0 deg, 90 deg, 180 deg]}, drives_joint: eixo_e}
+  - {name: motor_d, part: pololu.37d-12v-50-1-encoder, body: casco, pose: {xyz: [-118 mm, -35 mm, 89 mm], rpy: [0 deg, -90 deg, 0 deg]}, drives_joint: eixo_d}
+wires:
+  - {id: w1, a: driver.VIN, b: bateria.POS}
+  - {id: w2, a: driver.GND, b: bateria.NEG}
+  - {id: w3, a: motor_e.M1, b: driver.M1A}
+  - {id: w4, a: motor_e.M2, b: driver.M1B}
+  - {id: w5, a: motor_d.M1, b: driver.M2A}
+  - {id: w6, a: motor_d.M2, b: driver.M2B}

@@ -52,7 +52,7 @@ def test_manual_lists_every_body_mount_joint_and_wire_of_the_example(example, pl
     assert "terminal `M1A` de `driver_dianteiro` (Pololu" in text
     # Numeros do arquivo, nas unidades do manual.
     assert "caixa de 250 mm x 160 mm x 40 mm" in text and "Massa de projeto: 600 g" in text
-    assert "`motor_de`: Pololu" in text and "posição x = 90 mm, y = 60 mm, z = 45 mm" in text
+    assert "`motor_de`: Pololu" in text and "posição x = 90 mm, y = 94.5 mm, z = 38 mm" in text
     assert "giro (roll, pitch, yaw) = (-90°, 0°, 0°)" in text
     assert "Junta acionada por `motor_td`" in text
 

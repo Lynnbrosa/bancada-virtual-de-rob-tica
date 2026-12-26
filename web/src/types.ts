@@ -25,6 +25,10 @@ export interface Body {
   pose?: Pose;
   material?: string | null;
   mass?: Dim | null;
+  // Helice: a tela so le o diametro e a mao para desenhar as pas.
+  propeller?: { diameter: Dim; hand: "left" | "right" } | null;
+  // Desenho detalhado (GLB do projeto) e o que nele nao existe na fisica.
+  visual?: { file: string; note?: string | null } | null;
 }
 
 export interface Joint {
@@ -70,6 +74,9 @@ export interface Robot {
 export type Json = Record<string, unknown>;
 
 export interface Doc {
+  // Pasta do projeto aberto: os caminhos relativos do documento valem a partir dela.
+  // Viaja com o documento, entao desfazer uma abertura traz o projeto anterior.
+  project?: string;
   robot: Robot;
   scenario: Json;
   mission: Json;
@@ -103,10 +110,11 @@ export interface Placement {
 
 // Caixa: centrada em X e Y do `at`, cresce em +Z. Cilindro: eixo em +Z do `at`,
 // de z = 0 a z = length; `flat` (eixo D) e a distancia da face do chanfro ao lado
-// oposto, com o chanfro do lado +X.
+// oposto, com o chanfro do lado +X. `flat_length` e quanto do comprimento tem
+// chanfro, a partir da ponta (z = length); ausente ou null = o comprimento todo.
 export type EnvelopeShape =
   | { shape: "box"; name: string | null; at: Placement; size: number[] }
-  | { shape: "cylinder"; name: string | null; at: Placement; diameter: number; length: number; flat: number | null };
+  | { shape: "cylinder"; name: string | null; at: Placement; diameter: number; length: number; flat: number | null; flat_length?: number | null };
 
 export interface MountPointInfo {
   name: string;
@@ -114,6 +122,7 @@ export interface MountPointInfo {
   at: Placement;
   diameter: number | null;
   flat: number | null;
+  flat_length?: number | null;
   length: number | null;
   count: number | null;
   circle_diameter: number | null;
@@ -205,11 +214,22 @@ export interface SceneMount {
   pos: number[];
 }
 
+// Esteira no referencial do corpo que a segura; o eixo das rodas e o z de `quat`.
+export interface SceneTrack {
+  name: string;
+  body: string;
+  ends: [number[], number[]];
+  quat: number[];
+  radius: number;
+  half: number;
+}
+
 export interface Scene {
   bodies: string[];
   rest: number[][];
   geoms: Geom[];
   mounts: SceneMount[];
+  tracks?: SceneTrack[];
   uphill: number[];
 }
 
@@ -233,6 +253,13 @@ export interface CheckResult {
   scene: Scene;
   bom: Bom;
   motors: string[];
+}
+
+// Peca da oficina que o servidor esta construindo agora para a fisica.
+export interface CompilingPiece {
+  piece: string;
+  stage: "solido" | "espera" | "colisao";
+  seconds: number;
 }
 
 export interface Frame {
@@ -267,6 +294,16 @@ export interface Suggestion {
   currency: string | null;
 }
 
+// Um parametro que move a margem. `owner` e o id da peca ou "cenario"; elasticidade e
+// quantos por cento a razao capacidade / exigencia muda com 1% a mais no parametro.
+export interface Driver {
+  owner: string;
+  parameter: string;
+  confidence: string;
+  elasticity: number;
+  variance_share: number;
+}
+
 export interface Verdict {
   test_id: string;
   title: string;
@@ -282,6 +319,7 @@ export interface Verdict {
   confidence: string | null;
   bottleneck_part_id: string | null;
   uses_unreviewed_parts: boolean;
+  drivers?: Driver[];
   suggestions: Suggestion[];
   explanation: string;
   notes: string[];
@@ -305,3 +343,38 @@ export type Selection =
   | { kind: "body" | "joint" | "mount"; name: string }
   | { kind: "wire"; name: string }
   | null;
+
+// Multidao (WS /api/crowd): a mensagem que abre a corrida e a que fecha. Os quadros
+// sao binarios; a ordem dos numeros esta em crowd.ts. As listas por mundo tem uma
+// copia a mais do que o pedido: o mundo 0, nominal, fora de counts, share e interval.
+export interface CrowdStart {
+  scene: Scene;
+  bodies: string[];
+  worlds: number;
+  frame_period: number;
+  duration: number;
+  goal: number;
+  angle_deg: number;
+  uphill: number[];
+  lateral: number[];
+  size: number[];
+  device: "GPU" | "CPU";
+  // `owner` e o id da peca ou "cenario".
+  parameters: { owner: string; field: string; tolerance: number }[];
+  // Por mundo, um fator por parametro: 1 e o valor da peca.
+  factors: number[][];
+}
+
+export interface CrowdEnd {
+  outcomes: number[];
+  arrival: (number | null)[];
+  counts: Record<string, number>;
+  share: number;
+  interval: [number, number];
+  causes: { owner: string; field: string; strength: number }[];
+  // `limits_deg`: inclinacao maxima de cada mundo pela conta analitica, 0 = nominal.
+  analytic: { share: number; agreement: number; limits_deg?: number[] } | null;
+  elapsed: number;
+  speedup: number;
+  notes: string[];
+}

@@ -29,6 +29,7 @@ from bancada.export.shopping import describe_geometry
 from bancada.parts.schema import PartBase
 from bancada.robot.compile import build_mjcf
 from bancada.robot.schema import Mount, Pose, Robot
+from bancada.robot.tracks import describe_belt
 from bancada.scenario.schema import Scenario
 
 IMAGE_DIR = "imagens"
@@ -139,6 +140,12 @@ def build_manual(
             items.append(f"Material: `{body.material}`.")
         role = " (corpo raiz: a montagem começa por ele)" if body.name == root else ""
         structure.steps.append(Step(f"Corpo `{body.name}`{role}", items))
+    for track in robot.tracks:
+        belt = describe_belt(robot, track)
+        around = f"Vai em volta de `{track.wheels[0]}` e `{track.wheels[1]}`."
+        structure.steps.append(
+            Step(f"Esteira `{track.name}`", [f"{belt[0].upper()}{belt[1:]}.", around])
+        )
 
     # --- 2. montagem mecanica, em largura a partir do raiz ---
     assembly = Section(

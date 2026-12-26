@@ -122,6 +122,8 @@ class Telemetry:
         self.time = np.asarray(self.time, dtype=float)
         if self.time.ndim != 1 or len(self.time) < 2:
             raise TelemetryError("a telemetria precisa de pelo menos duas amostras")
+        if not np.all(np.isfinite(self.time)):
+            raise TelemetryError("o tempo da telemetria tem valor que não é número")
         if np.any(np.diff(self.time) <= 0):
             raise TelemetryError("o tempo da telemetria precisa ser estritamente crescente")
         for name in COLUMNS:
@@ -131,6 +133,12 @@ class Telemetry:
             column = np.asarray(column, dtype=np.int64 if name == "encoder" else float)
             if len(column) != len(self.time):
                 raise TelemetryError(f"coluna '{name}' tem tamanho diferente do tempo")
+            if name in ("accel", "gyro") and column.shape[1:] != (3,):
+                raise TelemetryError(f"coluna '{name}' precisa de três eixos (x, y e z)")
+            if not np.all(np.isfinite(column)):
+                raise TelemetryError(
+                    f"coluna '{name}' tem valor que não é número; deixe vazio o que não foi medido"
+                )
             setattr(self, name, column)
 
     @property
@@ -267,9 +275,20 @@ def read_csv(path: Path) -> Telemetry:
         if prefix not in prefixes or "_" not in name:
             raise TelemetryError(f"{path}: coluna desconhecida '{name}'")
         groups.setdefault(prefixes[prefix], []).append(index)
-    for name in ("accel", "gyro"):
-        if name in groups and len(groups[name]) != 3:
-            raise TelemetryError(f"{path}: '{name}' precisa das tres colunas x, y e z")
+    # A ordem das colunas no arquivo e livre: quem diz o eixo ou a roda e o rotulo.
+    for name, indexes in groups.items():
+        labels = [header[i].split("_", 1)[1] for i in indexes]
+        if name in ("accel", "gyro"):
+            wanted = list(_AXES)
+            if sorted(labels) != wanted:
+                raise TelemetryError(f"{path}: '{name}' precisa das tres colunas x, y e z")
+        else:
+            wanted = [str(i) for i in range(len(labels))]
+            if sorted(labels) != sorted(wanted):
+                raise TelemetryError(
+                    f"{path}: colunas de '{name}' precisam ser numeradas de 0 a {len(labels) - 1}"
+                )
+        groups[name] = [indexes[labels.index(label)] for label in wanted]
     samples = []
     for number, row in enumerate(reader, start=2):
         if len(row) != len(header):
@@ -460,6 +479,11 @@ def adc_to_voltage(raw: int, adc: BusAdc) -> float:
     return raw * adc.full_scale / (2**adc.bits - 1)
 
 
+# Quadros atrasados seguidos que indicam placa reiniciada, e nao UDP fora de ordem
+# (convencao: a rede troca a ordem de um ou outro, o reinicio atrasa todos).
+RESTART_FRAMES = 5
+
+
 class FrameReader:
     """Transforma bytes de uma ligacao (serial, UDP, TCP ou uma fonte em memoria)
     em amostras. Entende o quadro completo (0x83) e o de telemetria da Fase 3
@@ -477,19 +501,33 @@ class FrameReader:
         self._last_us: int | None = None
         self._wraps = 0
         self.ignored = 0  # quadros de outros tipos
+        self.late = 0  # quadros com tempo anterior ao ultimo aceito, descartados
+        self._late_run = 0  # atrasados seguidos
         self._pending: list[Sample] = []  # lidas por read() alem do pedido
 
     @property
     def crc_errors(self) -> int:
         return self._parser.crc_errors
 
-    def _seconds(self, time_us: int) -> float:
-        # O relogio de 32 bits em microssegundos da a volta a cada 2^32 us. Um
-        # tempo menor que o anterior so pode ser a volta: o firmware nunca anda
-        # para tras.
+    def _seconds(self, time_us: int) -> float | None:
+        # O relogio de 32 bits em microssegundos da a volta a cada 2^32 us, e a volta
+        # e um salto para tras de quase 2^32. Um recuo menor que meia volta e quadro
+        # fora de ordem (UDP) ou placa reiniciada: tratar como volta somaria 71,6 min
+        # ao relogio. Devolve None e o quadro e descartado; muitos seguidos sao erro,
+        # senao o leitor ficaria mudo ate o relogio novo passar do antigo.
         if self._last_us is not None and time_us < self._last_us:
+            if self._last_us - time_us < 2**31:
+                self.late += 1
+                self._late_run += 1
+                if self._late_run >= RESTART_FRAMES:
+                    raise TelemetryError(
+                        "o relógio da placa voltou para trás: ela reiniciou no meio do ensaio. "
+                        "Comece o ensaio de novo"
+                    )
+                return None
             self._wraps += 1
         self._last_us = time_us
+        self._late_run = 0
         return (time_us + self._wraps * 2**32) * 1e-6
 
     def request_twin_telemetry(self, every: int | None = 1) -> bool:
@@ -509,17 +547,23 @@ class FrameReader:
         for frame in self._parser.feed(self.transport.read(size)):
             if frame.type == MSG_TWIN_TELEMETRY:
                 time_us, sample = decode_twin_telemetry(frame.payload)
+                seconds = self._seconds(time_us)
+                if seconds is None:
+                    continue
                 values = {name: getattr(sample, name) for name in COLUMNS}
                 raw = twin_bus_adc_raw(frame.payload)
                 if raw is not None and self.bus_adc is not None:
                     values["bus_voltage"] = adc_to_voltage(raw, self.bus_adc)
-                samples.append(Sample(time=self._seconds(time_us), **values))
+                samples.append(Sample(time=seconds, **values))
             elif frame.type == protocol.MSG_TELEMETRY:
                 old = protocol.decode_telemetry(frame.payload)
+                seconds = self._seconds(old.time_us)
+                if seconds is None:
+                    continue
                 voltage = adc_to_voltage(old.adc0, self.bus_adc) if self.bus_adc else None
                 samples.append(
                     Sample(
-                        time=self._seconds(old.time_us),
+                        time=seconds,
                         bus_voltage=voltage,
                         duty=tuple(old.duty),
                         wheel_speed=tuple(old.speed),
@@ -549,6 +593,7 @@ class FrameReader:
         raise TelemetryError(
             f"so chegaram {len(samples)} de {count} amostras; confira a ligacao e se o "
             "firmware esta emitindo telemetria"
+            + (f" ({self.late} quadros com relogio atrasado: a placa reiniciou?)" * bool(self.late))
         )
 
 

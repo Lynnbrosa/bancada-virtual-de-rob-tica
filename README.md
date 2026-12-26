@@ -38,6 +38,27 @@ uv run bancada serve
 Abre em http://127.0.0.1:8000. O servidor só atende a própria máquina e não grava
 arquivos: abrir e salvar passam pelo navegador. Detalhes em `web/README.md`.
 
+Como programa, em janela própria (com a página já compilada pelo passo acima):
+
+```
+uv sync --extra desktop --extra cad --extra gpu
+uv run bancada app
+uv run bancada app --atalho
+```
+
+O último comando cria o atalho "Bancada", que abre o programa sem terminal: na área de
+trabalho no Windows, no menu de aplicativos no Linux. No programa, abrir e salvar usam uma
+pasta de projeto (`robo.yaml`, `rampa.yaml` e `missao.yaml`), e a versão anterior de cada
+arquivo regravado fica em `.bak`. O que não foi salvo vira rascunho e é oferecido na próxima
+vez. Recentes, rascunho e `erro.log` ficam em `~/.bancada` (ou em `BANCADA_STATE_DIR`).
+
+No Windows, deixe o projeto numa pasta de caminho curto (por exemplo `C:\bancada`): numa pasta
+de caminho longo o kernel da Oficina não carrega. Crie o atalho depois de escolher a pasta.
+
+Na aba **Multidão**, mil cópias do robô sobem a mesma rampa ao mesmo tempo, cada uma com as
+tolerâncias das peças sorteadas, com a física calculada na placa de vídeo (extra `gpu`; sem
+ele roda em CPU, com menos cópias em tempo razoável).
+
 ## A regra
 
 Cada número que o software mostra vem de uma peça com fonte, de uma física

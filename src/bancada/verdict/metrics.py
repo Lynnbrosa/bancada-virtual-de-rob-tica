@@ -10,7 +10,7 @@ de regime (analytic/), que sao conferidos contra a simulacao nos testes.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import mujoco
@@ -23,10 +23,10 @@ from bancada.power.battery import battery_model
 from bancada.power.motor import derive_motor_constants
 from bancada.power.thermal import _T20_K, COPPER_ALPHA_20C
 from bancada.robot.bom import Bom, bill_of_materials
-from bancada.robot.compile import compile_robot, rotation_from_rpy
+from bancada.robot.compile import Compiled, compile_robot, rotation_from_rpy
 from bancada.robot.schema import Body, Box, Cylinder, Joint, Pose, Robot, Sphere
 from bancada.scenario.schema import Scenario
-from bancada.sim.incline import lateral_support, vehicle_case
+from bancada.sim.incline import NotTwoAxles, WheelOffGround, lateral_support, vehicle_case
 from bancada.verdict.schema import Mission
 
 PAYLOAD_BODY = "carga_util"
@@ -82,6 +82,18 @@ class Design:
     scenario: Scenario
     mission: Mission
     base_dir: Path | None = None
+    # Pasta do arquivo do cenario: a malha de uma varredura 3D e relativa a ela.
+    scenario_dir: Path | None = None
+
+
+def _compile(design: Design, robot: Robot) -> Compiled:
+    return compile_robot(
+        robot,
+        design.library,
+        design.scenario,
+        base_dir=design.base_dir,
+        scenario_dir=design.scenario_dir,
+    )
 
 
 def root_body(robot: Robot) -> str:
@@ -187,11 +199,12 @@ _STRUCTURE_REASON = "Depende da análise por elementos finitos, que entra na Fas
 
 
 def _evaluate_wheelless(design: Design, why: str) -> tuple[dict[str, Metric], Bom]:
-    """Robo sem rodas: so custo e peso tem conta. Os outros testes saem sem
-    veredito, com o motivo; nenhum numero de veiculo e mostrado."""
+    """Robo sem rodas, com roda fora do chao ou sem dois eixos com motor: so custo e
+    peso tem conta. Os outros testes saem sem veredito, com o motivo; nenhum numero de
+    veiculo e mostrado."""
     mission, library = design.mission, design.library
     robot = with_payload(design.robot, mission)
-    compiled = compile_robot(robot, library, design.scenario, base_dir=design.base_dir)
+    compiled = _compile(design, robot)
     reason = (
         f"{why} A conta deste teste usa o modelo analítico de veículo com rodas em dois "
         "eixos, que não vale aqui. Use a simulação completa para avaliar."
@@ -229,6 +242,8 @@ _ENDED_BY = {
     "barramento abaixo do minimo": "o barramento cair abaixo da tensão mínima",
     "limite de corrente do driver": "o driver limitar a corrente",
     "motor nao vence a carga": "o motor deixar de vencer a carga",
+    "sem tracao": "as rodas patinarem sem subir",
+    "tombamento": "o robô tombar",
 }
 _VOC_NOTE = {
     "curva": "Tensão em aberto da bateria pela curva de descarga da peça.",
@@ -241,6 +256,8 @@ _VOC_NOTE = {
 _REASON = {
     "limite de corrente do driver": "o driver limita a corrente antes",
     "motor nao vence a carga": "o motor não vence a carga",
+    "sem tracao": "falta atrito, e as rodas patinam sem subir",
+    "tombamento": "o centro de massa sai de entre os eixos e o robô tomba",
 }
 
 
@@ -250,8 +267,12 @@ def evaluate(design: Design) -> tuple[dict[str, Metric], Bom]:
     if why is not None:
         return _evaluate_wheelless(design, why)
     robot = with_payload(design.robot, mission)
-    compiled = compile_robot(robot, library, design.scenario, base_dir=design.base_dir)
-    case = vehicle_case(compiled)
+    compiled = _compile(design, robot)
+    try:
+        case = vehicle_case(compiled)
+    except (NotTwoAxles, WheelOffGround) as exc:
+        text = str(exc)
+        return _evaluate_wheelless(design, f"{text[0].upper()}{text[1:]}.")
     motor = compiled.motors[0].part
     driver = compiled.motors[0].driver_part
     battery = battery_model(compiled.battery)
@@ -282,7 +303,7 @@ def evaluate(design: Design) -> tuple[dict[str, Metric], Bom]:
     c = cruise(case, slope)
     available, needed, axle = axle_slip_ratio(case, slope)
     speed_notes = ["Sem resistência ao rolamento: a velocidade real é um pouco menor."]
-    if needed > 0 and available < needed:
+    if c.feasible and needed > 0 and available < needed:
         speed_notes.append(
             f"O eixo {axle} patina nesta inclinação: a conta supõe rodas sem patinar e a "
             "velocidade real é menor (na simulação, até 5% menor nos casos testados)."
@@ -374,22 +395,34 @@ def evaluate(design: Design) -> tuple[dict[str, Metric], Bom]:
         )
     energy_text = (
         f"Subindo {_n(_deg(slope), 1)}° sem parar, com comando máximo: {_n(a.time / 60, 0)} min e "
-        f"{_n(a.distance, 0)} m, até {_ENDED_BY[a.ended_by]}."
+        f"{_n(a.distance, 0)} m, até {_ENDED_BY.get(a.ended_by, a.ended_by)}."
+        if c.feasible
+        else f"Não sobe {_n(_deg(slope), 1)}°: {_REASON[c.reason]}."
     )
-    out["energia.autonomia_tempo"] = Metric(
-        unit="min",
-        capacity=a.time / 60,
-        demand=mission.min_autonomy_time / 60 if mission.min_autonomy_time else None,
-        explanation=energy_text,
-        notes=tuple(energy_notes),
-    )
-    out["energia.autonomia_distancia"] = Metric(
-        unit="m",
-        capacity=a.distance,
-        demand=mission.min_autonomy_distance,
-        explanation=energy_text,
-        notes=tuple(energy_notes),
-    )
+    if math.isnan(a.time):
+        idle = Metric(
+            reason=(
+                "O modelo não prevê consumo nenhum neste piso (sem atrito interno no motor, "
+                "sem rampa): não há autonomia a calcular."
+            )
+        )
+        out["energia.autonomia_tempo"] = replace(idle, unit="min")
+        out["energia.autonomia_distancia"] = replace(idle, unit="m")
+    else:
+        out["energia.autonomia_tempo"] = Metric(
+            unit="min",
+            capacity=a.time / 60,
+            demand=mission.min_autonomy_time / 60 if mission.min_autonomy_time else None,
+            explanation=energy_text,
+            notes=tuple(energy_notes),
+        )
+        out["energia.autonomia_distancia"] = Metric(
+            unit="m",
+            capacity=a.distance,
+            demand=mission.min_autonomy_distance,
+            explanation=energy_text,
+            notes=tuple(energy_notes),
+        )
 
     # Termico -------------------------------------------------------------
     where = f"Subindo {_n(_deg(slope), 1)}° em regime"
@@ -447,6 +480,25 @@ def evaluate(design: Design) -> tuple[dict[str, Metric], Bom]:
             f"{_n(driver.continuous_current.si, 1)} A contínuos por canal."
         ),
     )
+
+    if not c.feasible:
+        # Sem regime de subida, a carga calculada e so o minimo que o motor teria que
+        # vencer: se ja passa do limite, nao passa; se cabe nele, nao prova nada.
+        for test_id in (
+            "termico.motor_carga_continua",
+            "termico.enrolamento",
+            "termico.driver_corrente_continua",
+        ):
+            metric = out[test_id]
+            if metric.ratio >= 1:
+                out[test_id] = Metric(
+                    unit=metric.unit,
+                    capacity=metric.capacity,
+                    reason=(
+                        f"O robô não sobe {_n(_deg(slope), 1)}° ({_REASON[c.reason]}): não há "
+                        "subida em regime para avaliar."
+                    ),
+                )
 
     # Eletrico ------------------------------------------------------------
     full = stall(case)
@@ -537,6 +589,17 @@ def _cost(bom: Bom, mission: Mission) -> Metric:
             reason=(
                 f"{text} O orçamento está em {mission.budget.currency}; a bancada não "
                 "converte moeda."
+            ),
+            notes=tuple(notes),
+        )
+    if mission.budget is not None and bom.unpriced and total <= mission.budget.value:
+        # O total e um piso: se ele ja estoura o orcamento, nao passa; se cabe, nao se sabe.
+        return Metric(
+            unit=currency,
+            demand=total,
+            reason=(
+                f"{text} Cabe no orçamento de {_n(mission.budget.value, 2)} {currency}, mas há "
+                f"peça sem preço ({', '.join(bom.unpriced)}) e o total real é maior."
             ),
             notes=tuple(notes),
         )

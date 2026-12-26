@@ -1,7 +1,8 @@
-# PLA generico, sem fabricante. NAO e um material de datasheet: os dois valores
-# abaixo sao tipicos de PLA e estao marcados como estimados. O dono precisa
-# conferir contra a ficha do filamento que for comprar antes de confiar em
-# qualquer numero que dependa deles.
+# PLA generico, sem fabricante. Os dois valores abaixo foram lidos na ficha de uma
+# resina de PLA para filamento (NatureWorks Ingeo 4043D, documento
+# NW4043DFILA_051815V1, p. 1, copia hospedada por um revendedor). Seguem marcados
+# como estimados porque o filamento do dono pode ser outro: confira contra a ficha
+# do que for comprado antes de confiar em qualquer numero que dependa deles.
 #
 # Para que serve hoje: as pecas da oficina (bancada.cad) exigem um material da
 # biblioteca. No exemplo robo_4_rodas_oficina todo corpo tem massa explicita, entao
@@ -20,13 +21,17 @@ density:
   value: 1240
   unit: kg/m^3
   source:
-    note: "valor tipico de PLA macico, escrito de memoria; conferir na ficha do filamento comprado"
+    url: "https://cdn.shopify.com/s/files/1/1223/5992/files/PLA_4043D_TDS.pdf"
+    page: 1
+    note: "1,24 g/cm3 (ASTM D792) na resina Ingeo 4043D; o filamento Prusament PLA declara o mesmo valor (ISO 1183). Estimativa para PLA generico: conferir na ficha do filamento comprado"
   confidence: estimado
   tol_rel: 0.05
 youngs_modulus:
-  value: 3.5
+  value: 3.6
   unit: GPa
   source:
-    note: "valor tipico de PLA macico, escrito de memoria; conferir na ficha do filamento comprado. Peca impressa tem rigidez menor e anisotropica"
+    url: "https://cdn.shopify.com/s/files/1/1223/5992/files/PLA_4043D_TDS.pdf"
+    page: 1
+    note: "524 000 psi (ASTM D882) = 3,6 GPa em barra injetada de Ingeo 4043D; a ficha escreve 3.6 na coluna de MPa, erro de unidade dela. Peca impressa e menos rigida: o Prusament PLA declara de 2,3 a 2,4 GPa em corpos de prova impressos (ISO 527-1), fora desta tolerancia"
   confidence: estimado
   tol_rel: 0.3

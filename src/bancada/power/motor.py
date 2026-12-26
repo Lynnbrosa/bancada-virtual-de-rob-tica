@@ -16,6 +16,10 @@ de motorredutor publicam. Os dois extremos da reta fixam as constantes:
 
 Kt e Ke saem diferentes de proposito: no eixo de saida, a razao Kt / Ke e o
 rendimento da caixa de reducao. Num motor ideal sem perdas seriam iguais.
+
+Isso vale com o motor empurrando a carga, que e como o datasheet mede. Com a carga
+empurrando o motor (descida, freio) a mesma formula criaria energia; o que se faz
+nesse sentido, e a hipotese que falta dado para evitar, esta em power/bus.py.
 """
 
 from __future__ import annotations

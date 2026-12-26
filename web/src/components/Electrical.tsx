@@ -142,6 +142,15 @@ function writeStored(robot: string, positions: Record<string, XY>): void {
   }
 }
 
+// O que fazer diante de cada erro. A regra e a mensagem vem do servidor; aqui so o
+// passo seguinte. "ligacao" fica de fora: a mensagem dela ja diz o que mudar.
+const NEXT_STEP: Record<string, string> = {
+  pino_obrigatorio: "Falta um fio neste pino. Clique aqui para achá-lo na vista e ligue-o ao pino de destino.",
+  polaridade: "Remova este fio e ligue positivo com positivo e terra com terra.",
+  saida_em_saida: "Duas saídas não podem dividir a mesma rede. Remova um dos fios e ligue cada saída a uma entrada.",
+  tensao: "Remova o fio e use uma fonte dentro da faixa que o pino aceita, escrita ao lado do nome dele.",
+};
+
 const worst = (a: Severity | undefined, b: Severity): Severity => (a === "erro" || b === "erro" ? "erro" : "aviso");
 
 function SeverityMark({ severity }: { severity: Severity }) {
@@ -183,6 +192,7 @@ export function Electrical() {
     for (const pin of f.pins) pinSeverity.set(pin, worst(pinSeverity.get(pin), f.severity));
     for (const wire of f.wires) wireSeverity.set(wire, worst(wireSeverity.get(wire), f.severity));
   }
+  const missing = new Set(findings.filter((f) => f.rule === "pino_obrigatorio").flatMap((f) => f.pins));
   const errorCount = findings.filter((f) => f.severity === "erro").length;
   const warningCount = findings.length - errorCount;
 
@@ -467,7 +477,13 @@ export function Electrical() {
                         <span className="pin-range mono">{range}</span>
                         <span className="pin-detail">
                           {detail}
-                          {row.pin?.required ? " · obrigatório" : ""}
+                          {fresh && missing.has(row.end) ? (
+                            <strong className="pin-missing"> · falta ligar</strong>
+                          ) : row.pin?.required ? (
+                            " · obrigatório"
+                          ) : (
+                            ""
+                          )}
                         </span>
                       </button>
                     );
@@ -514,7 +530,12 @@ export function Electrical() {
                     {finding.severity === "erro" ? <X {...ICON} aria-hidden /> : <TriangleAlert {...ICON} aria-hidden />}
                     {finding.severity === "erro" ? "Erro" : "Aviso"}
                   </span>
-                  <span className="finding-text">{finding.message}</span>
+                  <span className="finding-text">
+                    {finding.message}
+                    {finding.severity === "erro" && NEXT_STEP[finding.rule] && (
+                      <span className="finding-step">{NEXT_STEP[finding.rule]}</span>
+                    )}
+                  </span>
                 </button>
               </li>
             ))}

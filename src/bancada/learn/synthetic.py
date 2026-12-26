@@ -14,6 +14,14 @@ objetos, renderiza com `learn.camera.CameraRenderer` e grava:
 O rotulo sai do mesmo estado que gerou a imagem: mascara e caixa 2D vem da
 segmentacao renderizada (ja com oclusao), pose e caixa 3D vem da cinematica.
 
+O que a mesma semente repete, na mesma maquina e versao: annotations.json, mascaras
+e profundidade saem iguais byte a byte (o renderizador de rotulos roda sem
+antisserrilhado). A imagem RGB pode variar em 1 nivel de 255 em poucos pixels. Medido
+em 400 conjuntos numa RTX 5060 (NVIDIA 621.24): com a cena da CPU identica byte a
+byte, o driver devolve ora um valor, ora o vizinho, nos mesmos pixels. Com
+antisserrilhado 4x foram 33 quadros em 1497; sem antisserrilhado, ou sem sombra,
+nenhum. O antisserrilhado e as sombras ficam ligados: desligar mudaria a imagem.
+
 Limites: as poses sorteadas nao passam pela fisica (objetos podem flutuar ou se
 atravessar); a camera e de furo ideal (ver learn/camera.py); o ruido e opcional,
 gaussiano, com parametros de quem chama.
@@ -47,8 +55,8 @@ from bancada.parts.sensors import Camera
 from bancada.robot.compile import rotation_from_rpy
 
 # Casas decimais dos numeros reais no JSON. 1e-6 m e 1e-6 px estao muito abaixo do
-# que a renderizacao resolve, e arredondar deixa o arquivo igual byte a byte entre
-# execucoes com a mesma semente.
+# que a renderizacao resolve, e arredondar deixa o annotations.json igual byte a byte
+# entre execucoes com a mesma semente.
 _JSON_DECIMALS = 6
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 

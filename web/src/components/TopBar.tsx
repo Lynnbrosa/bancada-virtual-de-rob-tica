@@ -1,9 +1,10 @@
 // Barra de cima: abrir, criar, importar e baixar; desfazer e refazer; massa e custo.
 
-import { Download, FolderOpen, Plus, Redo2, Undo2, Upload } from "lucide-react";
+import { Download, FolderOpen, Plus, Redo2, Save, SaveAll, Undo2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { api, download, errorsOf } from "../api";
 import { categoryLabel } from "../categories";
+import { useDesktop } from "../desktop";
 import { sim } from "../sim";
 import { defaultMission, defaultScenario, useStore } from "../state/store";
 import type { ApiError, Doc, Json, Robot } from "../types";
@@ -117,6 +118,7 @@ function WheeledDialog(props: { onClose: () => void; onCreate: (robot: Robot) =>
 
 export function useProjectActions() {
   const { state, dispatch } = useStore();
+  const { markOpened } = useDesktop();
   const fail = (exc: unknown) => dispatch({ type: "notice", errors: errorsOf(exc) });
 
   const load = (doc: Doc, label: string) => {
@@ -162,14 +164,14 @@ export function useProjectActions() {
     openProject: async (name: string) => {
       try {
         const project = await api.project(name);
-        load(
-          {
-            robot: await normalised(project.robot),
-            scenario: project.scenario ?? defaultScenario(),
-            mission: project.mission ?? defaultMission(),
-          },
-          `abrir ${name}`,
-        );
+        const doc: Doc = {
+          robot: await normalised(project.robot),
+          scenario: project.scenario ?? defaultScenario(),
+          mission: project.mission ?? defaultMission(),
+          project: name,
+        };
+        markOpened(doc);
+        load(doc, `abrir ${name}`);
       } catch (exc) {
         fail(exc);
       }
@@ -198,11 +200,35 @@ export function useProjectActions() {
   };
 }
 
+// Botao com o seletor de arquivo por tras: barra de cima e primeira tela.
+export function ImportButton(props: { testId: string; inputTestId?: string; label: string }) {
+  const actions = useProjectActions();
+  const fileInput = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button type="button" className="button" data-testid={props.testId} onClick={() => fileInput.current?.click()}>
+        <Upload {...ICON} aria-hidden /> {props.label}
+      </button>
+      <input
+        ref={fileInput}
+        type="file"
+        accept=".yaml,.yml,.json"
+        hidden
+        data-testid={props.inputTestId}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) actions.importFile(file);
+          e.target.value = "";
+        }}
+      />
+    </>
+  );
+}
+
 export function TopBar() {
   const { state, dispatch } = useStore();
   const actions = useProjectActions();
-  const [wheeled, setWheeled] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
+  const { desktop } = useDesktop();
   const bom = state.check?.bom;
   const stale = state.checkedRevision !== state.revision;
   const cost = bom ? Object.entries(bom.cost) : [];
@@ -213,6 +239,11 @@ export function TopBar() {
     <header className="topbar">
       <div className="brand">bancada</div>
       <div className="topbar-group">
+        {desktop && (
+          <button type="button" className="button" data-testid="desktop-open" title="Abrir pasta de projeto (Ctrl+O)" onClick={desktop.open}>
+            <FolderOpen {...ICON} aria-hidden /> Abrir
+          </button>
+        )}
         <label className="select-button">
           <FolderOpen {...ICON} aria-hidden />
           <select
@@ -229,27 +260,31 @@ export function TopBar() {
             ))}
           </select>
         </label>
-        <button type="button" className="button" data-testid="new-wheeled" onClick={() => setWheeled(true)}>
+        <button type="button" className="button" data-testid="new-wheeled" onClick={() => dispatch({ type: "new-robot", open: true })}>
           <Plus {...ICON} aria-hidden /> Novo robô de rodas
         </button>
-        <button type="button" className="button" data-testid="import-file" onClick={() => fileInput.current?.click()}>
-          <Upload {...ICON} aria-hidden /> Importar
-        </button>
-        <input
-          ref={fileInput}
-          type="file"
-          accept=".yaml,.yml,.json"
-          hidden
-          data-testid="import-input"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) actions.importFile(file);
-            e.target.value = "";
-          }}
-        />
-        <button type="button" className="button" disabled={!state.doc} data-testid="export-yaml" onClick={actions.exportYaml}>
-          <Download {...ICON} aria-hidden /> Baixar YAML
-        </button>
+        <ImportButton testId="import-file" inputTestId="import-input" label="Importar" />
+        {desktop ? (
+          <>
+            <button
+              type="button"
+              className="button"
+              disabled={!state.doc || !desktop.dirty}
+              data-testid="desktop-save"
+              title="Salvar (Ctrl+S)"
+              onClick={desktop.save}
+            >
+              <Save {...ICON} aria-hidden /> {state.doc && !desktop.dirty ? "Salvo" : "Salvar"}
+            </button>
+            <IconButton label="Salvar como (Ctrl+Shift+S)" disabled={!state.doc} testId="desktop-save-as" onClick={desktop.saveAs}>
+              <SaveAll {...ICON} />
+            </IconButton>
+          </>
+        ) : (
+          <button type="button" className="button" disabled={!state.doc} data-testid="export-yaml" onClick={actions.exportYaml}>
+            <Download {...ICON} aria-hidden /> Baixar YAML
+          </button>
+        )}
       </div>
       <div className="topbar-group">
         <IconButton
@@ -298,12 +333,12 @@ export function TopBar() {
           </div>
         </dl>
       )}
-      {wheeled && (
+      {state.newRobot && (
         <WheeledDialog
-          onClose={() => setWheeled(false)}
+          onClose={() => dispatch({ type: "new-robot", open: false })}
           onCreate={async (robot) => {
             await actions.withRobot(robot, "novo robô de rodas");
-            setWheeled(false);
+            dispatch({ type: "new-robot", open: false });
           }}
         />
       )}

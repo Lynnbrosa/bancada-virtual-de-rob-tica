@@ -32,7 +32,7 @@ def test_the_three_real_parts_have_body_and_pins():
     assert not lib.errors
     # Materiais (parts/materiais) nao tem corpo nem pinos.
     parts = [p for p in lib.parts.values() if p.category != "material"]
-    assert len(parts) == 3
+    assert len(parts) == 4
     for part in parts:
         assert part.frame, part.id
         assert part.envelope, part.id

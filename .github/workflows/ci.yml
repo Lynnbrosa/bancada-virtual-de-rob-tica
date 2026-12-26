@@ -41,7 +41,7 @@ jobs:
           python-version: "3.12"
       - run: uv sync --extra dev --extra e2e --extra cad
       - run: uv run playwright install --with-deps chromium
-      - run: uv run pytest tests/test_e2e.py tests/test_e2e_6b.py tests/test_e2e_oficina.py -rs
+      - run: uv run pytest tests/test_e2e.py tests/test_e2e_6b.py tests/test_e2e_percurso.py tests/test_e2e_oficina.py tests/test_e2e_desktop.py tests/test_e2e_crowd.py -rs
         env:
           BANCADA_E2E: "1"
 
@@ -60,7 +60,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync --extra dev --extra cad
-      - run: uv run pytest tests/test_cad_install.py tests/test_cad_build.py tests/test_cad_cache.py tests/test_cad_export.py tests/test_cad_expr.py tests/test_cad_schema.py tests/test_cad_script.py tests/test_cad_part_model.py tests/test_cad_templates.py tests/test_solid_body.py tests/test_example_oficina.py tests/test_server_model.py -v -rs
+      - run: uv run pytest tests/test_cad_install.py tests/test_cad_build.py tests/test_cad_cache.py tests/test_cad_export.py tests/test_cad_expr.py tests/test_cad_schema.py tests/test_cad_script.py tests/test_cad_part_model.py tests/test_cad_templates.py tests/test_solid_body.py tests/test_hull_cache.py tests/test_drive_topology.py tests/test_example_oficina.py tests/test_server_model.py tests/test_server_cad.py tests/test_server_projects.py -v -rs
         env:
           BANCADA_CAD_REQUIRED: "1"
 

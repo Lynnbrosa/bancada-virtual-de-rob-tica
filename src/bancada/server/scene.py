@@ -13,7 +13,8 @@ import mujoco
 import numpy as np
 
 from bancada.parts.schema import PartBase
-from bancada.robot.compile import Compiled, _relative
+from bancada.robot.compile import Compiled, _quat, _relative
+from bancada.robot.tracks import ROLLER_PREFIX
 
 _SHAPES = {
     mujoco.mjtGeom.mjGEOM_PLANE: "plane",
@@ -44,6 +45,29 @@ def poses(data: mujoco.MjData) -> list[list[float]]:
     return [_list(np.concatenate([data.xpos[b], data.xquat[b]])) for b in range(1, len(data.xpos))]
 
 
+def _tracks(compiled: Compiled) -> list[dict]:
+    """Cada esteira no referencial do corpo que a segura: os centros das duas rodas, a
+    orientacao da primeira (o eixo e o z dela), o raio de fora da cinta e a meia largura."""
+    bodies = {b.name: b for b in compiled.robot.bodies}
+    parent = {j.child: j.parent for j in compiled.robot.joints}
+    out = []
+    for track in compiled.robot.tracks:
+        first = bodies[track.wheels[0]]
+        holder = parent[first.name]
+        ends = [_relative(bodies[holder].pose, bodies[w].pose) for w in track.wheels]
+        out.append(
+            {
+                "name": track.name,
+                "body": holder,
+                "ends": [_list(pos) for pos, _ in ends],
+                "quat": _list(_quat(ends[0][1])),
+                "radius": round(first.geometry.radius, DIGITS),
+                "half": round(first.geometry.length / 2, DIGITS),
+            }
+        )
+    return out
+
+
 def scene(compiled: Compiled, library: dict[str, PartBase]) -> dict:
     model = compiled.model
     data = mujoco.MjData(model)
@@ -53,6 +77,8 @@ def scene(compiled: Compiled, library: dict[str, PartBase]) -> dict:
     for g in range(model.ngeom):
         name = _name(model, mujoco.mjtObj.mjOBJ_GEOM, g)
         if name.startswith("mount_"):  # massa pontual da peca montada: nao e forma
+            continue
+        if name.startswith(ROLLER_PREFIX):  # apoio virtual da esteira: a tela desenha a cinta
             continue
         shape = _SHAPES.get(int(model.geom_type[g]))
         if shape is None:
@@ -94,5 +120,6 @@ def scene(compiled: Compiled, library: dict[str, PartBase]) -> dict:
         "rest": poses(data),
         "geoms": geoms,
         "mounts": mounts,
+        "tracks": _tracks(compiled),
         "uphill": _list(compiled.uphill),
     }

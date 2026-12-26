@@ -18,7 +18,7 @@ world:
     value: 0.3
     unit: dimensionless
     source:
-      note: "chute para roda de borracha sobre PVC com lama; medir no cano real com o robo travado, inclinando ate escorregar"
+      note: "chute para roda de borracha sobre PVC com lama; medir no cano real com o robô travado, inclinando até escorregar"
     confidence: estimado
     tol_rel: 0.5
   rolling_resistance:      # braco de alavanca b: torque de rolamento = b * forca normal
@@ -34,6 +34,6 @@ world:
       value: 998
       unit: kg/m^3
       source:
-        note: "agua doce limpa a 20 degC, valor de tabela arredondado; agua com lodo e mais densa"
+        note: "água doce limpa a 20 °C, valor de tabela arredondado; água com lodo é mais densa"
       confidence: estimado
       tol_rel: 0.05

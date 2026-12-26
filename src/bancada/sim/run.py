@@ -18,10 +18,13 @@ equivalente Kt * Ke / R vezes dt, dividido pela inercia da roda, passa de 2.
 Por isso o torque e entregue ao MuJoCo em duas partes: a parte constante no
 passo como comando do atuador, e a parte proporcional a velocidade como
 amortecimento da junta, que o integrador implicitfast trata de forma implicita.
+A perda da caixa quando a carga empurra o motor entra nessas duas partes e no
+atrito seco da junta (power/bus.py).
 """
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -29,6 +32,7 @@ import mujoco
 import numpy as np
 
 from bancada.physics.fluid import FluidModel, drag_overrides
+from bancada.physics.propeller import propeller_specs
 from bancada.power.battery import battery_model
 from bancada.power.bus import BusInputs, BusParams, solve_bus
 from bancada.power.motor import derive_motor_constants
@@ -70,7 +74,7 @@ class Trace:
     bus_voltage: np.ndarray
     battery_current: np.ndarray
     motor_current: np.ndarray  # (passos, motores)
-    motor_torque: np.ndarray  # torque eletromagnetico Kt * I
+    motor_torque: np.ndarray  # torque do motor no eixo de saida (power/bus.py, em_torque)
     motor_speed: np.ndarray
     winding_temperature: np.ndarray  # nan onde o motor nao tem dados termicos
     consumed_charge: np.ndarray  # C
@@ -83,6 +87,27 @@ class Trace:
     notes: list[str] = field(default_factory=list)
 
 
+def model_notes(compiled: Compiled) -> list[str]:
+    """O que o modelo deste robo nao cobre. Vale para a referencia e para o lote."""
+    notes = []
+    battery = battery_model(compiled.battery)
+    if battery.voc_model != "curva":
+        notes.append(f"tensão em aberto da bateria pelo modelo '{battery.voc_model}' (sem curva)")
+    if any(m.part.rotor_inertia is None for m in compiled.motors):
+        notes.append(
+            "motor sem inércia do rotor: usado o valor padrão de regularização; resultados "
+            "de regime não dependem dele, mas aceleração e tempo de resposta não são válidos"
+        )
+    if any(
+        not (m.part.thermal_resistance_winding_ambient and m.part.thermal_capacitance)
+        for m in compiled.motors
+    ):
+        notes.append("motor sem dados térmicos: aquecimento do enrolamento não simulado")
+    if any(t.friction_torque is None for t in compiled.robot.tracks):
+        notes.append("esteira sem atrito interno informado: velocidade e corrente saem otimistas")
+    return notes
+
+
 def run(
     compiled: Compiled,
     controller: Controller,
@@ -91,7 +116,8 @@ def run(
     fixed_current: float = 0.0,
     observer: Observer | None = None,
 ) -> Trace:
-    model = compiled.model
+    # Copia: o laco reescreve amortecimento e atrito das juntas acionadas a cada passo.
+    model = copy.copy(compiled.model)
     data = mujoco.MjData(model)
     dt = float(model.opt.timestep)
     steps = round(duration / dt)
@@ -111,6 +137,7 @@ def run(
     )
     battery = battery_model(compiled.battery)
     dofs = np.array([m.dof for m in compiled.motors])
+    dry_friction = model.dof_frictionloss[dofs].copy()  # Kt * I0 (robot/compile.py)
     act = np.array([m.actuator_id for m in compiled.motors])
 
     nodes: list[ThermalNode | None] = []
@@ -119,16 +146,7 @@ def run(
         nodes.append(ThermalNode(rth.si, cth.si) if rth and cth else None)
     temperature = np.full(n, ambient)
 
-    notes = []
-    if battery.voc_model != "curva":
-        notes.append(f"tensão em aberto da bateria pelo modelo '{battery.voc_model}' (sem curva)")
-    if any(m.part.rotor_inertia is None for m in compiled.motors):
-        notes.append(
-            "motor sem inércia do rotor: usado o valor padrão de regularização; resultados "
-            "de regime não dependem dele, mas aceleração e tempo de resposta não são válidos"
-        )
-    if any(node is None for node in nodes):
-        notes.append("motor sem dados térmicos: aquecimento do enrolamento não simulado")
+    notes = model_notes(compiled)
 
     # Agua e vento do cenario: forcas calculadas em Python a cada passo
     # (physics/fluid.py). Os geoms de volume do robo tem o nome do corpo.
@@ -137,6 +155,7 @@ def run(
         model,
         geom_names=[b.name for b in compiled.robot.bodies],
         overrides=drag_overrides(compiled.robot),
+        propellers=propeller_specs(compiled.robot),
     )
     notes.extend(fluid.notes)
     if compiled.world is not None:
@@ -194,6 +213,7 @@ def run(
 
         data.ctrl[act] = sol.torque_at_rest
         model.dof_damping[dofs] = sol.damping
+        model.dof_frictionloss[dofs] = dry_friction + sol.gear_friction
         if fluid.active:
             drag_limited |= fluid.apply(model, data).drag_limited
         mujoco.mj_step(model, data)
@@ -240,6 +260,9 @@ def run(
             "driver_undervoltage": undervoltage,
             "driver_current_limited": current_limited,
             "battery_over_max_discharge": bool(over_discharge),
+            # A carga pedida passou da capacidade. O laco segue com a tensao do fim da
+            # curva, entao o que vem depois do esvaziamento nao vale.
+            "battery_depleted": bool(consumed >= battery.capacity),
             # Piso com modelo nao validado contra ensaio (areia, lama).
             "world_approximate": compiled.world is not None and compiled.world.approximate,
             # Arrasto explicito cortado para nao inverter a velocidade: resultado

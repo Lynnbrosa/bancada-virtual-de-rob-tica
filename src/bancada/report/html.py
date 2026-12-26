@@ -424,6 +424,9 @@ def _sim_section(sim: SimCheck | None) -> str:
         "driver_undervoltage": "o driver desligou por subtensão",
         "driver_current_limited": "o driver limitou a corrente",
         "battery_over_max_discharge": "a bateria passou da corrente máxima de descarga",
+        "battery_depleted": (
+            "a carga pedida passou da capacidade da bateria; o que vem depois disso não vale"
+        ),
         "world_approximate": (
             "o piso usa um modelo aproximado, não validado contra ensaio; trate tração e "
             "consumo como estimativa"

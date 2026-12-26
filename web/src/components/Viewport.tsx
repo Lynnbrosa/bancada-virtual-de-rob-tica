@@ -9,20 +9,22 @@ import { RotateCcw, RotateCw, X } from "lucide-react";
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { errorsOf } from "../api";
+import { useBodyModels } from "../bodyModel";
 import { categoryLabel, categorySlot, mountTypeLabel } from "../categories";
 import { refit, type FitTarget } from "../fit";
 import { partSolids, placementMatrix } from "../partGeometry";
 import { usePartModel } from "../partModel";
-import { bodyLook, LOOK, partLook, type Look } from "../sceneLook";
+import { bodyLook, bodyRole, LOOK, partLook } from "../sceneLook";
 import { frameAtCursor, useCursor, useSim } from "../sim";
 import { useSolidMeshes } from "../solidMesh";
 import { structureKey, useStore } from "../state/store";
 import { useTheme, type Theme } from "../theme";
-import type { EnvelopeShape, Geom, Mount, MountPointInfo, Part, Scene } from "../types";
-import { bodyLocalToRobot, mmVec, mountLocal, mulVec, num, parsePose, type Vec3 } from "../units";
+import type { EnvelopeShape, Geom, Mount, MountPointInfo, Part, Robot, Scene } from "../types";
+import { bodyLocalToRobot, mmVec, mountLocal, mulVec, num, parseLength, parsePose, type Vec3 } from "../units";
 import { newMount, PART_MIME, usePlaceByFit } from "./Catalog";
-import { datumOf, Mat, MatNumbers, RampAngle, Surroundings, Travel, WheelDress } from "./SceneDress";
+import { Belt, datumOf, Mat, MatNumbers, PropellerBlades, RampAngle, Surroundings, Travel, WheelDress } from "./SceneDress";
 import { ICON, IconButton } from "./ui";
+import { CheckWaiting } from "./Waiting";
 
 // Tem que valer antes de criar camera e controles: z e o "para cima".
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
@@ -46,7 +48,10 @@ function quat(q: number[]): THREE.Quaternion {
   return new THREE.Quaternion(q[1], q[2], q[3], q[0]);
 }
 
-function GeomMesh({ geom, look, edge }: { geom: Geom; look: Look; edge: string | null }) {
+function GeomMesh({ geom, robot, edge }: { geom: Geom; robot: Robot | null; edge: string | null }) {
+  const role = bodyRole(robot, geom);
+  const propeller = role === "helice" ? robot?.bodies.find((b) => b.name === geom.body)?.propeller : null;
+  const diameter = propeller ? parseLength(propeller.diameter) : null;
   const meshGeometry = useMemo(() => {
     if (geom.shape !== "mesh" || !geom.vertices || !geom.faces) return null;
     const g = new THREE.BufferGeometry();
@@ -69,11 +74,51 @@ function GeomMesh({ geom, look, edge }: { geom: Geom; look: Look; edge: string |
         {geom.shape === "box" && <boxGeometry args={[2 * a, 2 * b, 2 * c]} />}
         {geom.shape === "cylinder" && <cylinderGeometry args={[a, a, 2 * b, 48]} />}
         {geom.shape === "sphere" && <sphereGeometry args={[a, 32, 16]} />}
-        <meshStandardMaterial {...look} />
+        <meshStandardMaterial {...bodyLook(role)} />
         {/* Com luz e sombra a forma se le sozinha: aresta so para marcar a selecao. */}
         {edge !== null && geom.shape !== "mesh" && <Edges threshold={30} color={edge} raycast={noRaycast} />}
       </mesh>
-      {geom.shape === "cylinder" && <WheelDress radius={a} half={b} />}
+      {geom.shape === "cylinder" && role === "roda" && <WheelDress radius={a} half={b} />}
+      {propeller && diameter !== null && <PropellerBlades hub={a} radius={diameter / 2} hand={propeller.hand} />}
+    </group>
+  );
+}
+
+// Parede do mundo (cano, degrau, terreno): translucida e desenhada antes do robo
+// (mistura propria na fila dos opacos, sem gravar profundidade), para nada cobrir o
+// robo la dentro. Fora da mira do ponteiro.
+function WorldGeom({ geom, theme }: { geom: Geom; theme: Theme }) {
+  const geometry = useMemo(() => {
+    if (geom.shape !== "mesh" || !geom.vertices || !geom.faces) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(geom.vertices, 3));
+    g.setIndex(geom.faces);
+    g.computeVertexNormals();
+    return g;
+  }, [geom]);
+  const [a, b, c] = geom.size;
+  return (
+    <group position={geom.pos as Vec3} quaternion={quat(geom.quat)}>
+      <mesh
+        raycast={noRaycast}
+        renderOrder={-1}
+        userData={{ world: true }}
+        rotation={geom.shape === "cylinder" ? [Math.PI / 2, 0, 0] : [0, 0, 0]}
+        geometry={geometry ?? undefined}
+      >
+        {geom.shape === "box" && <boxGeometry args={[2 * a, 2 * b, 2 * c]} />}
+        {geom.shape === "cylinder" && <cylinderGeometry args={[a, a, 2 * b, 48]} />}
+        {geom.shape === "sphere" && <sphereGeometry args={[a, 32, 16]} />}
+        <meshStandardMaterial
+          color={theme.matInk}
+          blending={THREE.CustomBlending}
+          blendSrcAlpha={THREE.OneFactor}
+          blendDstAlpha={THREE.OneMinusSrcAlphaFactor}
+          opacity={0.25}
+          depthWrite={false}
+          side={THREE.BackSide}
+        />
+      </mesh>
     </group>
   );
 }
@@ -85,6 +130,31 @@ function SolidMesh({ body, geometry, edge }: { body: string; geometry: THREE.Buf
       <meshStandardMaterial {...LOOK.aluminum} />
       {edge !== null && <Edges threshold={30} color={edge} raycast={noRaycast} />}
     </mesh>
+  );
+}
+
+// Corpo com desenho detalhado. Selecionado, mostra tambem o contorno da forma que a
+// fisica usa (as arestas das formas simples, sem as faces).
+function DrawnBody({ body, model, geoms, edge }: { body: string; model: THREE.Object3D; geoms: Geom[]; edge: string | null }) {
+  useMemo(() => model.traverse((o) => void (o.userData.body = body)), [model, body]);
+  return (
+    <>
+      <primitive object={model} dispose={null} />
+      {edge !== null &&
+        geoms
+          .filter((g) => g.shape !== "mesh" && g.shape !== "plane")
+          .map((g, k) => (
+            <group key={k} position={g.pos as Vec3} quaternion={quat(g.quat)}>
+              <mesh raycast={noRaycast} rotation={g.shape === "cylinder" ? [Math.PI / 2, 0, 0] : [0, 0, 0]}>
+                {g.shape === "box" && <boxGeometry args={[2 * g.size[0], 2 * g.size[1], 2 * g.size[2]]} />}
+                {g.shape === "cylinder" && <cylinderGeometry args={[g.size[0], g.size[0], 2 * g.size[1], 48]} />}
+                {g.shape === "sphere" && <sphereGeometry args={[g.size[0], 32, 16]} />}
+                <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+                <Edges threshold={30} color={edge} raycast={noRaycast} />
+              </mesh>
+            </group>
+          ))}
+    </>
   );
 }
 
@@ -342,6 +412,8 @@ function SceneView(props: {
   bridge: React.MutableRefObject<Bridge | null>;
   fitKey: number;
   activePoint: FitTarget | null;
+  // corpo -> desenho detalhado; vazio quando a tela mostra as formas da fisica.
+  models: Map<string, THREE.Object3D>;
 }) {
   const { scene, showSim, theme } = props;
   const { state, dispatch } = useStore();
@@ -357,7 +429,7 @@ function SceneView(props: {
   const [target, setTarget] = useState<THREE.Object3D | null>(null);
   const sel = state.selection;
   const robot = state.doc?.robot;
-  const solidMeshes = useSolidMeshes(robot);
+  const solidMeshes = useSolidMeshes(robot, state.doc?.project);
   // Os pontos de fixacao dos corpos feitos na oficina alimentam o encaixe.
   const solidPoints = solidMeshes.points;
   useEffect(() => {
@@ -581,13 +653,19 @@ function SceneView(props: {
       {ground.map((g, i) => (
         <Mat key={i} geom={g} theme={theme} />
       ))}
+      {scene.geoms
+        .filter((g) => g.body === "world" && g.shape !== "plane")
+        .map((g, i) => (
+          <WorldGeom key={i} geom={g} theme={theme} />
+        ))}
       {ground[0] && <MatNumbers geom={ground[0]} theme={theme} root={rootNow.current} clearance={extent.reach} />}
       {datum && <RampAngle datum={datum} theme={theme} offset={cotaOffset} root={rootNow.current} />}
       {datum && showSim && <Travel datum={datum} theme={theme} offset={cotaOffset} />}
       {scene.bodies.map((name, i) => {
         const selected = sel?.kind === "body" && sel.name === name;
         const rest = scene.rest[i];
-        const solid = solidMeshes.byBody.get(name);
+        const model = props.models.get(name);
+        const solid = model ? undefined : solidMeshes.byBody.get(name);
         return (
           <group
             key={name}
@@ -610,18 +688,31 @@ function SceneView(props: {
             }}
           >
             {solid && <SolidMesh body={name} geometry={solid} edge={selected ? theme.accent : null} />}
+            {model && (
+              <DrawnBody
+                body={name}
+                model={model}
+                geoms={scene.geoms.filter((g) => g.body === name)}
+                edge={selected ? theme.accent : null}
+              />
+            )}
             {scene.geoms
               // Com a malha da oficina, as malhas da fisica desse corpo (a da massa e
               // as cascas de colisao) nao sao desenhadas.
-              .filter((g) => g.body === name && !(solid && g.shape === "mesh"))
+              .filter((g) => !model && g.body === name && !(solid && g.shape === "mesh"))
               .map((g, k) => (
                 <GeomMesh
                   key={k}
                   geom={g}
-                  look={bodyLook(g)}
+                  robot={robot ?? null}
                   edge={selected ? theme.accent : null}
                 />
               ))}
+            {/* O desenho detalhado do corpo ja traz a propria cinta. */}
+            {!model &&
+              (scene.tracks ?? [])
+                .filter((t) => t.body === name)
+                .map((t) => <Belt key={t.name} track={t} body={name} edge={selected ? theme.accent : null} />)}
             {(robot?.mounts ?? [])
               .filter((m) => m.body === name && locals.has(m.name))
               .map((m) => {
@@ -783,7 +874,11 @@ function FitBar() {
   );
 }
 
+const NO_MODELS = new Map<string, THREE.Object3D>();
+
 export function Viewport({ hidden = false }: { hidden?: boolean }) {
+  // Desenho detalhado dos corpos ou as formas simples que a fisica usa.
+  const [plain, setPlain] = useState(false);
   const { state, dispatch } = useStore();
   const s = useSim();
   const theme = useTheme();
@@ -794,6 +889,9 @@ export function Viewport({ hidden = false }: { hidden?: boolean }) {
   const [activePoint, setActivePoint] = useState<FitTarget | null>(null);
   const downAt = useRef<[number, number] | null>(null);
   const placeByFit = usePlaceByFit();
+  const models = useBodyModels(state.doc?.robot, state.doc?.project);
+  // O que o desenho mostra e a fisica nao tem: uma frase por corpo, sem repetir.
+  const drawnOnly = [...new Set((state.doc?.robot.bodies ?? []).flatMap((b) => (models.has(b.name) && b.visual?.note ? [b.visual.note] : [])))];
 
   const showSim = state.view === "sim" && s.scene !== null && s.frames.length > 0;
   const scene = showSim ? s.scene : (state.check?.scene ?? null);
@@ -804,6 +902,10 @@ export function Viewport({ hidden = false }: { hidden?: boolean }) {
   const current = state.check !== null && structure === state.checkedStructure;
   const stale = !showSim && !current;
   const editable = !showSim && current;
+
+  // So quando a espera impede de mexer: cena por chegar ou de uma estrutura anterior.
+  const waiting =
+    !showSim && !current && state.checking && state.checkingSince !== null ? <CheckWaiting since={state.checkingSince} /> : null;
 
   useEffect(() => {
     const has = state.check !== null;
@@ -930,11 +1032,30 @@ export function Viewport({ hidden = false }: { hidden?: boolean }) {
                 bridge={bridge}
                 fitKey={fitKey}
                 activePoint={activePoint}
+                models={plain ? NO_MODELS : models}
               />
             </Canvas>
           </Boundary>
           <PoseReadout scene={scene} showSim={showSim} />
+          {models.size > 0 && (
+            <div className="drawing-note" data-testid="drawing-note">
+              {!plain && drawnOnly.length > 0 && (
+                <details>
+                  <summary data-testid="drawing-only">Parte é só desenho: ver o quê</summary>
+                  <ul>
+                    {drawnOnly.map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              <button type="button" className="btn small" data-testid="toggle-physics-shapes" aria-pressed={plain} onClick={() => setPlain(!plain)}>
+                {plain ? "Ver o desenho detalhado" : "Ver as formas da física"}
+              </button>
+            </div>
+          )}
           <div className="viewport-notes">
+            {waiting}
             {stale && state.errors.length > 0 && (
               <p className="viewport-badge" data-testid="stale-badge">
                 Mostrando a última versão válida
@@ -944,9 +1065,9 @@ export function Viewport({ hidden = false }: { hidden?: boolean }) {
           </div>
         </>
       ) : (
-        <p className="viewport-message">
-          {state.errors.length > 0 ? "Ainda não há uma versão válida para desenhar." : "Carregando a cena."}
-        </p>
+        <div className="viewport-message">
+          {waiting ?? <p>{state.errors.length > 0 ? "Ainda não há uma versão válida para desenhar." : "Carregando a cena."}</p>}
+        </div>
       )}
     </div>
   );
