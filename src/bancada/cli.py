@@ -18,6 +18,7 @@ from bancada.export.cli import add_parsers as add_export_parsers
 from bancada.ingest.cli import add_parsers as add_ingest_parsers
 from bancada.parts import ReviewStatus, load_library
 from bancada.twin.cli import add_parsers as add_twin_parsers
+from bancada.vision.cli import add_vision_parsers
 
 
 def _parts_dir(arg: str | None) -> Path:
@@ -492,6 +493,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_circuit_parsers(sub)
     add_twin_parsers(sub)
     add_export_parsers(sub)
+    add_vision_parsers(sub)
 
     app = sub.add_parser("app", help="abre a bancada como programa, em janela propria")
     app.add_argument("project", nargs="?", help="pasta do projeto, ou o robo.yaml dela")

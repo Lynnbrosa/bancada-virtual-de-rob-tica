@@ -1030,3 +1030,55 @@ Os vereditos da seção 16 sorteiam sobre os modelos de regime, porque a simula�
 - **Recusas:** roda que empurra para trás com comando positivo (o robô andaria para trás e sairia como "patinou"), base fixa, rodas de raios diferentes, corrida de menos de 1,5 s. Se a conta analítica discordar da simulação em mais de 10% das cópias, a curva por inclinação some da tela.
 - **Limites:** as cópias não se tocam, lado a lado só na tela. Os quatro motores de uma cópia recebem o mesmo fator. Só piso plano e rampa, robô de rodas de mesmo raio. O comando sobe em 1 s, mais rápido que o ensaio quase estático da seção 15, então perto do limite de tombamento a simulação pode tombar antes da conta. Sem GPU roda em CPU, bem mais devagar.
 - **Repetição:** o sorteio é idêntico com a mesma semente, mas a física na GPU é em precisão simples e paralela. Entre duas corridas iguais, algumas cópias no limite trocaram de desfecho (a 40°, 227 patinaram e 6 tombaram numa, 223 e 10 na outra; as que chegaram foram as mesmas 20 em número).
+
+## 27. Robôs de inspeção: hélice, esteira e desenho por corpo
+
+O alvo e a distância até ele estão em [INSPECAO.md](INSPECAO.md). Os exemplos são `examples/crawler_inspecao` (cano drenado) e `examples/nadador_inspecao` (cano cheio).
+
+### Hélice
+
+`Body.propeller` põe empuxo e torque de hélice num corpo que gira (`physics/propeller.py`): curvas KT e KQ em reta pelo avanço, aplicadas junto com empuxo de Arquimedes e arrasto. Os coeficientes do nadador foram lidos num gráfico da série B de Wageningen e entram como `estimado`. Em regime o nadador bate com a conta dentro de 1% na velocidade.
+
+### Esteira
+
+`Robot.tracks` liga duas rodas do mesmo lado por uma cinta (`robot/tracks.py`). O MuJoCo não tem cinta: o trecho de baixo vira uma fila de roletes virtuais entre as duas rodas, e todas as juntas da esteira giram presas umas às outras. O raio da roda no documento é o da face de fora da borracha.
+
+| Conferência (`tests/test_tracks.py`) | Conta | Tolerância do teste |
+|---|---|---|
+| Velocidade em reta | ω r | 1% |
+| Rampa máxima com motor só atrás | tan(α) = μ, porque a cinta traciona com o peso inteiro | 3% |
+| Giro no lugar e força por esteira, a 20% de potência | pressão uniforme e atrito de Coulomb (`analytic/track.py`) | 4% |
+| O mesmo com outra massa, atrito e medidas | idem | 4% no giro, 6% na força |
+| O mesmo a 90% de potência | idem | 8% no giro, 17% na força |
+| Inércia da cinta | m r² na roda | 1% |
+| Atrito interno e resistência ao rolamento do terreno | torque a mais no motor | 5% e 3% |
+
+- **O contato precisou de ajuste próprio.** Com os valores de fábrica do MuJoCo o robô de esteiras trepidava ao girar no lugar, com giro 30% lento e força 43% maior. Causa: no contato macio, a velocidade de escorregamento entra também na força normal, e o apoio que escorrega mais rouba carga dos vizinhos. A esteira usa amortecimento de atrito menor e apoio mais macio, só nos contatos dela. O valor foi escolhido olhando giro, robô parado na rampa e arrancada ao mesmo tempo, e conferido depois em casos fora do ajuste.
+- **O mesmo efeito existe nas rodas comuns, menor.** Um robô de 4 rodas girando no lugar sai 6 a 8% mais lento que a conta de quatro apoios. Reta e rampa não são afetadas. Não foi corrigido, para não mudar os números já validados.
+- **Não modelado:** garras da borracha em solo mole, folga e tensão da cinta, cinta saindo da roda dentada. Sem `friction_torque` informado, a simulação avisa que velocidade e corrente saem otimistas.
+- **Vereditos:** saem "sem veredito", porque a conta de veículo supõe dois eixos de rodas.
+
+### Desenho por corpo
+
+`Body.visual` aponta um GLB do projeto que só a tela lê. A física continua nas formas simples, com teste que compara as duas simulações número a número. A tela lista o que é só desenho e tem um botão para ver as formas da física.
+
+### Visão no cano
+
+`bancada visao limites` calcula, só pela geometria da câmera, a menor rachadura visível e a velocidade máxima sem borrar. `bancada visao demo` gera um cano sintético com defeitos e marca o que o detector acha (`vision/`). O detector é clássico, sem rede neural: desenrola a parede do cano e procura linha escura fina e mancha escura de borda nítida.
+
+Medido uma vez, com os limiares congelados, em 230 quadros sintéticos de uma semente que não serviu de ajuste:
+
+| Medida | Resultado |
+|---|---|
+| Rachadura de 0,1 a 0,2 mm | 29 de 30 achadas |
+| Rachadura de 0,2 a 3 mm | 90 de 90 achadas |
+| Rachadura abaixo de 0,05 mm | nenhuma de 30 |
+| Rachadura marcada que não existe | 2 em 156 |
+| Mancha de vazamento | 90 de 90 achadas, nenhuma falsa |
+| Cano limpo | nenhum alarme em 10 m |
+
+**Isso não vale para cano real.** A imagem sintética não tem desfoque, borrão, distorção de lente, compressão nem água turva. Para escolher câmera vale a conta de `limites`, mais exigente: a 227 mm da parede, 0,49 mm ao longo do cano e 0,73 mm em volta dele. Rachadura com menos de 25 mm não é reportada, rachadura ramificada pode sair em dois pedaços, e depósito ou pintura de borda nítida deve dar alarme falso.
+
+### Lote na GPU
+
+`BatchSim` e a Multidão recusam robô com hélice ou esteira e cenário com água ou vento. Antes, água e vento eram ignorados sem aviso.

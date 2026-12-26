@@ -12,7 +12,7 @@ Este arquivo compara o alvo com o que existe na bancada. "Existe" quer dizer sim
 
 | Item da referência | Hoje | O que falta |
 |---|---|---|
-| Esteira de borracha | quatro rodas no lugar da esteira; ficha `track` sem uso na simulação | modelo de esteira (apoio contínuo, patinagem na curva) com teste contra conta analítica |
+| Esteira de borracha | simulada (`tracks` no documento do robô), conferida em reta, rampa e giro contra conta | atrito interno medido, garras em lodo e a ficha `track` escolhida de um fornecedor |
 | Câmera HD | ficha da câmera Raspberry Pi em andamento; o robô leva só um bloco no lugar dela | fonte de 3,3 V ou computador de bordo na biblioteca, para ligar a câmera |
 | Anel de LED | luz só no desenho da cena de visão | peça com fluxo luminoso e consumo, e a iluminância na parede |
 | Sensor ToF ou ultrassom | ficha `range_sensor` | peça real e leitura simulada dentro do cano |
@@ -37,13 +37,13 @@ Este arquivo compara o alvo com o que existe na bancada. "Existe" quer dizer sim
 
 | Item da referência | Hoje | O que falta |
 |---|---|---|
-| Visão computacional | detector clássico em andamento: acha rachadura em imagem sintética, mas ainda dá alarme falso de mancha | corrigir os alarmes, medir em semente separada e depois em vídeo real rotulado |
+| Visão computacional | detector clássico medido em imagem sintética: acha quase toda rachadura acima de 0,1 mm, sem alarme em 10 m de cano limpo | vídeo real rotulado; a imagem sintética não tem borrão, distorção nem água turva |
 | Acústica | não existe | gravações reais de vazamento |
 | Mapa (GIS) | não existe | traçado da rede, posição por odometria e exportação em GeoJSON |
 
 ## Ordem recomendada
 
-1. **Esteira no crawler.** É o que mais muda o robô e dá para validar contra conta.
+1. **Esteira no crawler.** Feita na simulação. Falta medir o atrito interno numa esteira de verdade.
 2. **Motor brushless, ESC e propulsor real no nadador.** Sem isso não dá para comprar o propulsor com base no número da bancada.
 3. **Cabo umbilical nos dois.** O arrasto cresce com a distância e pode ser o limite do alcance.
 4. **Laudo com posição:** cada rachadura com distância, hora no relógio do cano, largura e foto, e exportação em GeoJSON.
