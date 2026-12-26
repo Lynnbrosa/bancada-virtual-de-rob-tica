@@ -56,9 +56,15 @@ def cmd_limits(args: argparse.Namespace) -> int:
 
 
 def cmd_demo(args: argparse.Namespace) -> int:
-    from bancada.vision.evaluate import evaluate
-    from bancada.vision.limits import nearest_full_ring
-    from bancada.vision.report import NOTICE, write_demo
+    try:
+        from bancada.vision.evaluate import evaluate
+        from bancada.vision.limits import nearest_full_ring
+        from bancada.vision.report import NOTICE, write_demo
+    except ModuleNotFoundError as exc:
+        if exc.name is None or exc.name.split(".")[0] != "scipy":
+            raise
+        print("erro: falta o scipy; instale com: uv sync --extra vision", file=sys.stderr)
+        return 2
 
     try:
         intr, radius, exposure = _setup(args)

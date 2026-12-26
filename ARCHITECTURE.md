@@ -1064,7 +1064,7 @@ O alvo e a distância até ele estão em [INSPECAO.md](INSPECAO.md). Os exemplos
 
 ### Visão no cano
 
-`bancada visao limites` calcula, só pela geometria da câmera, a menor rachadura visível e a velocidade máxima sem borrar. `bancada visao demo` gera um cano sintético com defeitos e marca o que o detector acha (`vision/`). O detector é clássico, sem rede neural: desenrola a parede do cano e procura linha escura fina e mancha escura de borda nítida.
+`bancada visao limites` calcula, só pela geometria da câmera, a menor rachadura visível e a velocidade máxima sem borrar. `bancada visao demo` (extra `vision`) gera um cano sintético com defeitos e marca o que o detector acha (`vision/`). O detector é clássico, sem rede neural: desenrola a parede do cano e procura linha escura fina e mancha escura de borda nítida.
 
 Medido uma vez, com os limiares congelados, em 230 quadros sintéticos de uma semente que não serviu de ajuste:
 

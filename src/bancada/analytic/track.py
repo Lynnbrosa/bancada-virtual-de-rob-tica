@@ -10,8 +10,6 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from scipy.optimize import brentq
-
 
 def traction_angle(mu: float) -> float:
     """Rampa maxima por atrito. A cinta traciona com o peso inteiro, entao mu * W * cos(a)
@@ -52,5 +50,9 @@ def pivot_turn(
     def moment(z: float) -> float:
         return 2 * mu * p * (a * math.hypot(z, a) - z * z * math.asinh(a / z))
 
-    z = brentq(lambda z: force(z) * tread - moment(z), 1e-9 * a, 1e3 * a)
+    # force * tread - moment cresce de negativo a positivo com z: bissecao em escala log.
+    lo, hi = 1e-9 * a, 1e3 * a
+    while hi / lo > 1 + 1e-12:
+        z = math.sqrt(lo * hi)
+        lo, hi = (lo, z) if force(z) * tread > moment(z) else (z, hi)
     return PivotTurn(force=force(z), yaw_rate=track_speed / (tread / 2 + z), slip=z)

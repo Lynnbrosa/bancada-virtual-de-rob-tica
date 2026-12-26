@@ -237,3 +237,16 @@ def test_cli_prints_the_limits_and_rejects_a_bare_number(capsys):
     args = parser.parse_args([*base, "--diametro", "300"])
     assert args.func(args) == 2
     assert "erro:" in capsys.readouterr().err
+
+
+def test_demo_without_scipy_says_what_to_install(monkeypatch, tmp_path, capsys):
+    import sys
+
+    from bancada.cli import main
+
+    for name in [n for n in sys.modules if n.startswith("bancada.vision.")]:
+        if not name.endswith(".cli"):
+            monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setitem(sys.modules, "scipy", None)
+    assert main(["visao", "demo", "--saida", str(tmp_path)]) == 2
+    assert "--extra vision" in capsys.readouterr().err

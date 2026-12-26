@@ -115,6 +115,7 @@ dev = [
     { name = "pytest" },
     { name = "reportlab" },
     { name = "ruff" },
+    { name = "scipy" },
     { name = "uvicorn", extra = ["standard"] },
     { name = "ziglang" },
 ]
@@ -137,6 +138,9 @@ ingest = [
 structure = [
     { name = "pytetwild" },
     { name = "scikit-fem" },
+]
+vision = [
+    { name = "scipy" },
 ]
 web = [
     { name = "fastapi" },
@@ -169,13 +173,15 @@ requires-dist = [
     { name = "reportlab", marker = "extra == 'dev'", specifier = ">=4" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
     { name = "scikit-fem", marker = "extra == 'structure'", specifier = ">=12" },
+    { name = "scipy", marker = "extra == 'dev'", specifier = ">=1.14" },
+    { name = "scipy", marker = "extra == 'vision'", specifier = ">=1.14" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'desktop'", specifier = ">=0.30" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'dev'", specifier = ">=0.30" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'web'", specifier = ">=0.30" },
     { name = "ziglang", marker = "extra == 'dev'", specifier = ">=0.15" },
     { name = "ziglang", marker = "extra == 'firmware'", specifier = ">=0.15" },
 ]
-provides-extras = ["dev", "firmware", "hil", "ingest", "web", "desktop", "e2e", "cad", "structure", "gpu"]
+provides-extras = ["dev", "firmware", "hil", "ingest", "web", "desktop", "e2e", "cad", "structure", "vision", "gpu"]
 
 [[package]]
 name = "bd-materials"
