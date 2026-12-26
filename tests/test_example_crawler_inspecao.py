@@ -1,4 +1,4 @@
-"""O crawler de inspecao no cano de 300 mm: rodas na parede e chassi livre em repouso,
+"""O crawler de inspecao no cano de 300 mm: esteira na parede e chassi livre em repouso,
 1 m para a frente em malha aberta, e velocidade e corrente contra conta a mao."""
 
 import math
@@ -13,11 +13,18 @@ from bancada.io import load_mission, load_robot, load_scenario
 from bancada.parts import load_library
 from bancada.power.motor import derive_motor_constants
 from bancada.robot.compile import compile_robot
+from bancada.robot.tracks import ROLLER_PREFIX
 from bancada.sim.run import run
 
 ROOT = Path(__file__).parent.parent
 EXAMPLE = ROOT / "examples" / "crawler_inspecao"
 WHEELS = {"roda_de", "roda_dd", "roda_te", "roda_td"}
+
+
+def is_track(name: str) -> bool:
+    return name in WHEELS or name.startswith(ROLLER_PREFIX)
+
+
 DUTY = 0.3
 DURATION = 8.0
 
@@ -69,17 +76,24 @@ def test_two_motors_and_only_library_parts(compiled):
     assert compiled.world.approximate
 
 
-def test_at_rest_every_wheel_touches_the_wall_and_nothing_else_does(compiled):
+def test_at_rest_the_track_touches_the_wall_and_nothing_else_does(compiled):
     # Motor desligado: o atrito seco da caixa segura o robo na subida.
     data = mujoco.MjData(compiled.model)
     for _ in range(2000):
         mujoco.mj_step(compiled.model, data)
     forces = touching(compiled.model, data)
-    assert set(forces) == WHEELS
-    assert min(forces.values()) > 1.0  # N: apoio de verdade, nao so encostar
-    # Cada lado carrega o mesmo, e o eixo dos motores (atras) carrega mais.
-    assert forces["roda_te"] == pytest.approx(forces["roda_td"], rel=0.01)
-    assert forces["roda_te"] > forces["roda_de"]
+    assert all(is_track(name) for name in forces)
+    # Cada esteira apoia em todo o comprimento e carrega metade; atras, sob os motores,
+    # carrega mais.
+    model, side, back = compiled.model, {1: 0.0, -1: 0.0}, {1: 0.0, -1: 0.0}
+    root = data.body("chassi")
+    for name, force in forces.items():
+        local = root.xmat.reshape(3, 3).T @ (data.body(name).xpos - root.xpos)
+        side[1 if local[1] > 0 else -1] += force
+        back[1 if local[0] < 0 else -1] += force
+    assert len(forces) == model.nbody - 1 - 3  # tudo menos chassi, mastro e cabeca
+    assert side[1] == pytest.approx(side[-1], rel=0.01)
+    assert back[1] > back[-1]
 
 
 def test_clearance_to_the_curved_wall(compiled):
@@ -119,12 +133,12 @@ def test_clearance_to_the_curved_wall(compiled):
     assert camera[2] + base == pytest.approx(radius, abs=0.0005)
 
 
-def test_drives_more_than_one_meter_upright_with_only_the_wheels_touching(drive):
+def test_drives_more_than_one_meter_upright_with_only_the_track_touching(drive):
     trace, touched, _ = drive
     assert trace.position[-1][0] - trace.position[0][0] > 1.0
     assert trace.up_alignment.min() > 0.99
     assert np.abs(trace.position[:, 1]).max() < 0.005
-    assert touched == WHEELS
+    assert touched and all(is_track(name) for name in touched)
     assert not trace.flags["driver_undervoltage"]
     assert not trace.flags["driver_current_limited"]
 
@@ -133,8 +147,9 @@ def by_hand(compiled, pivot: float) -> dict[str, float]:
     """Regime do robo subindo, sem integrar no tempo.
 
     Estatica: a parede empurra a roda na direcao do raio, inclinada de theta com a
-    vertical, sen(theta) = y_borda / R; a soma das normais e P cos(alfa) / cos(theta),
-    repartida entre os eixos pelo momento do peso.
+    vertical, sen(theta) = y_borda / R; a soma das normais e P cos(alfa) / cos(theta).
+    Todo apoio da esteira gira a mesma velocidade e escorrega o mesmo, e a forca de cada
+    um e proporcional a normal dele; entao a reparticao da carga nao entra na conta.
 
     Contato: a roda gira em y, mas a normal esta inclinada; entao a mancha rola com
     w cos(theta) e pivota sobre si mesma com w sen(theta). O atrito do MuJoCo e um
@@ -153,15 +168,7 @@ def by_hand(compiled, pivot: float) -> dict[str, float]:
     theta = math.asin(edge / (world.inner_diameter / 2))
     mu, b = world.friction.si, world.rolling_resistance.si
     weight = float(compiled.model.body_mass.sum()) * compiled.scenario.gravity
-    data = mujoco.MjData(compiled.model)
-    mujoco.mj_forward(compiled.model, data)
-    root = compiled.model.body("chassi").id
-    # Centro de massa no referencial do robo, a partir do fundo das rodas.
-    com = data.xmat[root].reshape(3, 3).T @ (data.subtree_com[root] - data.xpos[root])
-    height = com[2] + compiled.robot.bodies[0].pose.xyz[2]
-    axle = abs(wheel.pose.xyz[0])
     total = weight * math.cos(world.angle) / math.cos(theta)
-    front = 0.5 + (com[0] - height * math.tan(world.angle)) / (2 * axle)
 
     def contact(normal, slip, w):
         roll, spin = w * math.cos(theta), w * math.sin(theta)
@@ -174,19 +181,14 @@ def by_hand(compiled, pivot: float) -> dict[str, float]:
     volts = DUTY * compiled.battery.full_charge_voltage.si
 
     def balance(x):
-        v, w, w_free = x
-        push_r, torque = contact(total * (1 - front) / 2, w * r - v, w)
-        push_f, torque_free = contact(total * front / 2, w_free * r - v, w_free)
-        current = k.no_load_current + torque / k.kt
-        return [
-            2 * (push_r + push_f) - weight * math.sin(world.angle),
-            100 * torque_free,  # roda livre: torque zero no eixo
-            volts - resistance * current - k.ke * w,
-        ]
+        v, w = x
+        push, torque = contact(total, w * r - v, w)
+        current = k.no_load_current + torque / 2 / k.kt
+        return [push - weight * math.sin(world.angle), volts - resistance * current - k.ke * w]
 
-    (v, w, _), _, ok, message = fsolve(balance, [0.2, 6.0, 5.5], full_output=True)
+    (v, w), _, ok, message = fsolve(balance, [0.2, 6.0], full_output=True)
     assert ok == 1, message
-    torque = contact(total * (1 - front) / 2, w * r - v, w)[1]
+    torque = contact(total, w * r - v, w)[1] / 2
     current = k.no_load_current + torque / k.kt
     return {
         "v": v,
@@ -230,7 +232,7 @@ def test_without_pivoting_the_plain_calculation_holds(compiled):
         base_dir=EXAMPLE,
         scenario_dir=EXAMPLE,
     )
-    plain.model.geom_friction[:, 1] = 1e-6
+    plain.model.pair_friction[:, 2] = 1e-6  # torcional, nos pares da esteira
     trace = run(plain, lambda t, w: np.full(2, DUTY), DURATION)
     k = derive_motor_constants(plain.motors[0].part)
     world, r = plain.scenario.world, 0.035
@@ -244,4 +246,7 @@ def test_without_pivoting_the_plain_calculation_holds(compiled):
     print("conta simples", speed * r, speed, 2 * DUTY * current, "simulado", sim)
     assert sim["v"] == pytest.approx(speed * r, rel=0.03)
     assert sim["w"] == pytest.approx(speed, rel=0.01)
-    assert sim["battery"] == pytest.approx(2 * DUTY * current, rel=0.03)
+    # A conta simples soma peso e rolamento; no contato os dois dividem o mesmo limite de
+    # atrito, e o rolamento sai um pouco menor. A conta completa sem pivotamento ve isso.
+    assert sim["battery"] == pytest.approx(2 * DUTY * current, rel=0.04)
+    assert sim["battery"] == pytest.approx(by_hand(plain, 1e-6)["battery"], rel=0.01)

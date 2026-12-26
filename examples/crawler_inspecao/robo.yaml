@@ -2,8 +2,8 @@
 # com uma lamina de agua no fundo. Pecas reais da biblioteca; cotas e massas do
 # chassi, das rodas, do mastro e da cabeca da camera sao escolhas de projeto.
 #
-# Tracao: um eixo so, atras, com dois motores em linha (corpos de 70 mm, 3 mm de
-# folga entre os fundos). As rodas da frente giram livres.
+# Tracao: uma esteira de cada lado. Os dois motores ficam em linha atras (corpos de
+# 70 mm, 3 mm de folga entre os fundos) e a cinta leva o movimento ate a roda da frente.
 #
 # Camera: o corpo cabeca_camera reserva o lugar e a massa (60 g, escolha de projeto).
 # A peca raspberrypi.camera-module-3-wide existe, mas exige 3,3 V, e a biblioteca nao
@@ -12,6 +12,9 @@
 # Poses no referencial do robo: x para a frente, z para cima, z = 0 no fundo das
 # rodas. No cano de 300 mm a roda encosta na parede pela borda de fora (y = 95 mm),
 # 33,9 mm acima da geratriz de baixo, entao o eixo do cano passa em z = 116,1 mm.
+#
+# Desenho: `visual` aponta para os GLB gerados por modelo/gerar.py. So aparencia: a
+# fisica usa as formas simples abaixo.
 schema_version: 2
 name: crawler_inspecao
 bodies:
@@ -19,33 +22,54 @@ bodies:
     geometry: {shape: box, size: [200 mm, 140 mm, 44 mm]}
     pose: {xyz: [0 mm, 0 mm, 44 mm]}
     mass: 400 g
+    visual:
+      file: modelo/chassi.glb
+      note: "A esteira anda na física, como uma cinta lisa de 14 mm, mas o desenho dela não corre. Só desenho: as garras da borracha, os roletes e suportes, a cabine, o conector, o para-choque e os dois sensores. Nada disso pesa nem colide. A física usa uma caixa de 200 x 140 x 44 mm."
   # Cilindro tem eixo em z; girar -90 graus em x leva o eixo para +y, e velocidade
   # positiva da junta passa a ser rodar para a frente.
   - name: roda_de
     geometry: {shape: cylinder, radius: 35 mm, length: 14 mm}
     pose: {xyz: [80 mm, 88 mm, 35 mm], rpy: [-90 deg, 0 deg, 0 deg]}
     mass: 35 g
+    visual:
+      file: modelo/roda_de.glb
+      note: "Roda livre desenhada menor. A da física tem 70 mm, até a borda de fora da esteira."
   - name: roda_dd
     geometry: {shape: cylinder, radius: 35 mm, length: 14 mm}
     pose: {xyz: [80 mm, -88 mm, 35 mm], rpy: [-90 deg, 0 deg, 0 deg]}
     mass: 35 g
+    visual:
+      file: modelo/roda_dd.glb
+      note: "Roda livre desenhada menor. A da física tem 70 mm, até a borda de fora da esteira."
   - name: roda_te
     geometry: {shape: cylinder, radius: 35 mm, length: 14 mm}
     pose: {xyz: [-80 mm, 88 mm, 35 mm], rpy: [-90 deg, 0 deg, 0 deg]}
     mass: 35 g
+    visual:
+      file: modelo/roda_te.glb
+      note: "Roda dentada desenhada menor. A da física tem 70 mm, até a borda de fora da esteira."
   - name: roda_td
     geometry: {shape: cylinder, radius: 35 mm, length: 14 mm}
     pose: {xyz: [-80 mm, -88 mm, 35 mm], rpy: [-90 deg, 0 deg, 0 deg]}
     mass: 35 g
+    visual:
+      file: modelo/roda_td.glb
+      note: "Roda dentada desenhada menor. A da física tem 70 mm, até a borda de fora da esteira."
   - name: mastro
     geometry: {shape: cylinder, radius: 5 mm, length: 35 mm}
     pose: {xyz: [88 mm, 0 mm, 83.5 mm]}
     mass: 15 g
+    visual:
+      file: modelo/mastro.glb
+      note: "O fole de borracha é só desenho. A física usa um tubo de 10 mm."
   # O centro da cabeca fica no eixo do cano; a face da frente em x = 100 mm.
   - name: cabeca_camera
     geometry: {shape: box, size: [24 mm, 30 mm, 30 mm]}
     pose: {xyz: [88 mm, 0 mm, 116 mm]}
     mass: 60 g
+    visual:
+      file: modelo/cabeca_camera.glb
+      note: "Lente e LEDs são só desenho: nenhuma câmera nem luz está montada. A física usa uma caixa de 24 x 30 x 30 mm."
 joints:
   - {name: eixo_de, type: hinge, parent: chassi, child: roda_de, axis: [0, 0, 1]}
   - {name: eixo_dd, type: hinge, parent: chassi, child: roda_dd, axis: [0, 0, 1]}
@@ -53,6 +77,12 @@ joints:
   - {name: eixo_td, type: hinge, parent: chassi, child: roda_td, axis: [0, 0, 1]}
   - {name: mastro_fixo, type: fixed, parent: chassi, child: mastro}
   - {name: cabeca_fixa, type: fixed, parent: mastro, child: cabeca_camera}
+# Massa da cinta: escolha de projeto. O desenho tem perto de 30 cm3 de borracha por
+# lado, que a 1,2 g/cm3 (valor tipico, sem fonte) da 36 g, mais os pinos dos elos.
+# Sem atrito interno informado: a simulacao avisa que a corrente sai otimista.
+tracks:
+  - {name: esteira_esquerda, wheels: [roda_de, roda_te], belt_mass: 45 g}
+  - {name: esteira_direita, wheels: [roda_dd, roda_td], belt_mass: 45 g}
 mounts:
   - {name: bateria, part: generico.lipo-3s-2200mah-30c, body: chassi, pose: {xyz: [5 mm, 0 mm, 26 mm]}}
   - {name: driver, part: pololu.dual-vnh5019-shield, body: chassi, pose: {xyz: [0 mm, 0 mm, 66 mm]}}

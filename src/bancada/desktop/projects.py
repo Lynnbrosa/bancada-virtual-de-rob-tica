@@ -85,12 +85,13 @@ def scenario_name(folder: Path) -> str:
 
 
 def linked_files(doc: dict) -> list[str]:
-    """Arquivos que o projeto cita por caminho relativo: malhas e varredura 3D."""
+    """Arquivos que o projeto cita por caminho relativo: malhas, desenhos e varredura 3D."""
     names = []
     for body in doc.get("robot", {}).get("bodies") or []:
         geometry = body.get("geometry") or {}
         if geometry.get("shape") == "mesh":
             names.append(geometry.get("file"))
+        names.append((body.get("visual") or {}).get("file"))
     names.append((doc.get("scenario", {}).get("world") or {}).get("file"))
     return sorted({n for n in names if isinstance(n, str) and n})
 

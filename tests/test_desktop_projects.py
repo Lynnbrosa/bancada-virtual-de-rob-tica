@@ -138,6 +138,15 @@ def test_save_as_takes_the_linked_files_along(store, folder, tmp_path):
         assert not (tmp_path / "c").exists()
 
 
+def test_save_as_takes_the_detailed_drawing_along(store, folder, tmp_path):
+    (folder / "modelo").mkdir()
+    (folder / "modelo" / "chassi.glb").write_bytes(b"glb")
+    doc = doc_of(folder)
+    doc["robot"]["bodies"][0]["visual"] = {"file": "modelo/chassi.glb"}
+    store.save_as(tmp_path / "b", doc, source=store.open(folder))
+    assert (tmp_path / "b" / "modelo" / "chassi.glb").read_bytes() == b"glb"
+
+
 def test_recents_are_ordered_unique_and_existing(store, folder, tmp_path):
     other = tmp_path / "outro"
     shutil.copytree(folder, other)

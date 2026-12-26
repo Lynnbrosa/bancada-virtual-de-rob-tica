@@ -155,11 +155,15 @@ def test_inspection_robots_get_reasons_instead_of_an_error(example):
     assert by_id["peso"].status is not Status.NAO_AVALIADO
 
 
-def test_single_driven_axle_on_a_ramp_says_why():
+@pytest.mark.parametrize(
+    ("tracks", "reason"), [(False, "motor em um eixo só"), (True, "anda sobre esteiras")]
+)
+def test_single_driven_axle_or_tracks_on_a_ramp_says_why(tracks, reason):
     folder = ROOT / "examples" / "crawler_inspecao"
     ramp = ROOT / "examples" / "robo_4_rodas"
+    robot = load_robot(folder / "robo.yaml")
     design = Design(
-        load_robot(folder / "robo.yaml"),
+        robot if tracks else robot.model_copy(update={"tracks": []}),
         load_library(ROOT / "parts").parts,
         load_scenario(ramp / "rampa.yaml"),
         load_mission(folder / "missao.yaml"),
@@ -167,4 +171,4 @@ def test_single_driven_axle_on_a_ramp_says_why():
         ramp,
     )
     metrics, _ = evaluate(design)
-    assert "motor em um eixo só" in metrics["locomocao.velocidade"].reason
+    assert reason in metrics["locomocao.velocidade"].reason
