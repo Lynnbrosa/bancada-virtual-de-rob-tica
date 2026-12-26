@@ -53,6 +53,7 @@ from dataclasses import dataclass, field
 import mujoco
 import numpy as np
 
+from bancada.physics.propeller import Propeller, PropellerSpec, bind, propeller_wrench
 from bancada.scenario.schema import Scenario, Water, WaterFluid, Wind, WindFluid
 from bancada.scenario.worlds import OBJECT_BODY_PREFIX
 
@@ -156,6 +157,7 @@ class FluidReport:
 
     buoyancy: np.ndarray = field(default_factory=lambda: np.zeros(3))
     drag: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    thrust: np.ndarray = field(default_factory=lambda: np.zeros(3))
     submerged_volume: float = 0.0
     # Maior valor de dt * |F_arrasto| / (m * |v_rel|) entre os geoms. O arrasto e
     # integrado de forma explicita: acima de 1 a forca inverteria a velocidade
@@ -341,6 +343,8 @@ class FluidModel:
     geoms: list[FluidGeom]
     # Avisos que o leitor do resultado precisa ver (o coordenador repassa a Trace.notes).
     notes: list[str] = field(default_factory=list)
+    # Helices do robo (physics/propeller.py). So empurram na agua.
+    propellers: list[Propeller] = field(default_factory=list)
 
     @property
     def active(self) -> bool:
@@ -354,6 +358,7 @@ class FluidModel:
         *,
         overrides: dict[str, DragSpec] | None = None,
         geom_names: list[str] | None = None,
+        propellers: list[PropellerSpec] | None = None,
     ) -> FluidModel:
         """Le agua e vento do cenario e lista os geoms do modelo que sentem o fluido.
 
@@ -368,6 +373,7 @@ class FluidModel:
         que no robo compilado sao as esferas de massa das pecas montadas.
 
         `overrides` da o arrasto proprio por nome de corpo (ver drag_overrides).
+        `propellers` sao as helices do robo (ver propeller.propeller_specs).
         """
         world = scenario.world
         water = wind = None
@@ -464,6 +470,17 @@ class FluidModel:
                 "coeficiente de arrasto de tabela por forma (esfera, caixa, cilindro), não "
                 "medido no corpo: força de arrasto é estimativa"
             )
+        if propellers and water is not None:
+            fluid.propellers = bind(propellers, model)
+            fluid.notes.append(
+                "hélice pelo modelo de águas abertas (K_T e K_Q em reta com o avanço): sem "
+                "efeito da parede do cano, da esteira do casco e de uma hélice sobre a outra"
+            )
+            if any(p.jt is None or p.jq is None for p in propellers):
+                fluid.notes.append(
+                    "hélice com coeficiente constante, de tração estática: com o robô andando "
+                    "o empuxo e o torque saem maiores que os reais"
+                )
         return fluid
 
     def _cd(self, geom: FluidGeom, medium_cd: dict[str, float]) -> float:
@@ -557,6 +574,12 @@ class FluidModel:
                 drag = self._limit(geom, drag, v_rel, dt, report)
                 add(geom.body_id, drag, pos)
                 report.drag += drag
+        for prop in self.propellers:
+            force, point, torque, limited = propeller_wrench(prop, model, data, self.water)
+            add(prop.body_id, force, point)
+            wrench[prop.body_id][3:] += torque
+            report.thrust += force
+            report.drag_limited |= limited
         for body in bodies:
             data.xfrc_applied[body] = wrench[body]
         return report

@@ -32,6 +32,7 @@ import mujoco
 import numpy as np
 
 from bancada.physics.fluid import FluidModel, drag_overrides
+from bancada.physics.propeller import propeller_specs
 from bancada.power.battery import battery_model
 from bancada.power.bus import BusInputs, BusParams, solve_bus
 from bancada.power.motor import derive_motor_constants
@@ -152,6 +153,7 @@ def run(
         model,
         geom_names=[b.name for b in compiled.robot.bodies],
         overrides=drag_overrides(compiled.robot),
+        propellers=propeller_specs(compiled.robot),
     )
     notes.extend(fluid.notes)
     if compiled.world is not None:

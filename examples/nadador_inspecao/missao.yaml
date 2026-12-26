@@ -1,0 +1,7 @@
+# Missao de exemplo: filmar o cano cheio de ponta a ponta. Os valores sao exigencias
+# de projeto, nao numeros fisicos.
+name: filmar a parede do cano cheio
+slope: 0 deg                   # cano horizontal
+min_speed: 0.1 m/s
+min_autonomy_time: 30 min
+max_mass: 3 kg

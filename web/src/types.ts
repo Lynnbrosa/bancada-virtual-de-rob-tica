@@ -25,6 +25,8 @@ export interface Body {
   pose?: Pose;
   material?: string | null;
   mass?: Dim | null;
+  // Helice: a tela so le o diametro e a mao para desenhar as pas.
+  propeller?: { diameter: Dim; hand: "left" | "right" } | null;
 }
 
 export interface Joint {

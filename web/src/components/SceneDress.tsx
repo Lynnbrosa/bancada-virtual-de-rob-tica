@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { frameAtCursor, frameIndexAt, sim, useSim } from "../sim";
-import { LOOK } from "../sceneLook";
+import { BLADES, LOOK } from "../sceneLook";
 import type { Theme } from "../theme";
 import type { Geom, Scene } from "../types";
 import { num, type Vec3 } from "../units";
@@ -336,6 +336,30 @@ export function Travel({ datum, theme, offset }: { datum: Datum; theme: Theme; o
           </Html>
         </group>
       </group>
+    </>
+  );
+}
+
+// Pas da helice em volta do cubo (eixo z do cilindro). Ver BLADES em sceneLook.ts.
+export function PropellerBlades({ hub, radius, hand }: { hub: number; radius: number; hand: "left" | "right" }) {
+  const span = (radius - hub) / 2;
+  if (!(span > 0)) return null;
+  return (
+    <>
+      {Array.from({ length: BLADES.count }, (_, k) => (
+        <group key={k} rotation={[0, 0, (k * 2 * Math.PI) / BLADES.count]}>
+          <mesh
+            castShadow
+            raycast={noRaycast}
+            position={[hub + span, 0, 0]}
+            rotation={[hand === "right" ? BLADES.pitch : -BLADES.pitch, 0, 0]}
+            scale={[span * 1.05, (radius * BLADES.chord) / 2, 1]}
+          >
+            <circleGeometry args={[1, 28]} />
+            <meshStandardMaterial {...LOOK.bronze} side={THREE.DoubleSide} />
+          </mesh>
+        </group>
+      ))}
     </>
   );
 }

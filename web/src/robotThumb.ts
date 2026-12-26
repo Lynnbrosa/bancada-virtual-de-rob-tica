@@ -5,10 +5,10 @@
 import * as THREE from "three";
 import { categorySlot } from "./categories";
 import { partSolids } from "./partGeometry";
-import { bodyLook, LOOK, partLook, type Look } from "./sceneLook";
+import { BLADES, bodyLook, bodyRole, LOOK, partLook, type Look } from "./sceneLook";
 import type { Theme } from "./theme";
 import type { Geom, Part, Robot, Scene } from "./types";
-import { mountLocal, parsePose, type Vec3 } from "./units";
+import { mountLocal, parseLength, parsePose, type Vec3 } from "./units";
 
 const WIDTH = 640;
 const HEIGHT = 400;
@@ -90,8 +90,25 @@ export class RobotPainter {
       const geometry = shapeOf(geom);
       if (!geometry) continue;
       const matrix = body.clone().multiply(at(geom.pos, quat(geom.quat)));
-      add(geometry, matrix, bodyLook(geom), true);
-      if (geom.shape === "cylinder") {
+      const role = bodyRole(robot, geom);
+      add(geometry, matrix, bodyLook(role), true);
+      const propeller = robot.bodies.find((b) => b.name === geom.body)?.propeller;
+      const tip = role === "helice" && propeller ? (parseLength(propeller.diameter) ?? 0) / 2 : 0;
+      const span = (tip - geom.size[0]) / 2;
+      for (let k = 0; span > 0 && k < BLADES.count; k++) {
+        const pitch = propeller?.hand === "right" ? BLADES.pitch : -BLADES.pitch;
+        // Duas faces: a miniatura nao liga o material dos dois lados.
+        for (const turn of [0, Math.PI]) {
+          const blade = new THREE.CircleGeometry(1, 20)
+            .rotateX(turn)
+            .scale(span * 1.05, (tip * BLADES.chord) / 2, 1)
+            .rotateX(pitch)
+            .translate(geom.size[0] + span, 0, 0)
+            .rotateZ((k * 2 * Math.PI) / BLADES.count);
+          add(blade, matrix, LOOK.bronze, true);
+        }
+      }
+      if (geom.shape === "cylinder" && role === "roda") {
         const [radius, half] = geom.size;
         add(new THREE.CylinderGeometry(radius * 0.55, radius * 0.55, 2 * half * 1.02, 40).rotateX(Math.PI / 2), matrix, LOOK.hub, true);
       }

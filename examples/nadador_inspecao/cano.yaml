@@ -1,0 +1,28 @@
+# Cano horizontal de 300 mm, cheio: o nivel fica acima do topo (300 mm), entao nao ha
+# superficie livre dentro dele. Agua parada. Atrito e densidade sao estimativas.
+name: cano_300_mm_cheio
+world:
+  type: pipe
+  inner_diameter: 300 mm
+  length: 6 m
+  angle: 0 deg
+  wall_thickness: 5 mm
+  segments: 32
+  start: 1 m               # o robo nasce a 1 m da boca
+  material: PVC
+  friction:                # so entra se o casco encostar na parede
+    value: 0.3
+    unit: dimensionless
+    source:
+      note: "chute para plástico molhado sobre PVC; medir no cano real"
+    confidence: estimado
+    tol_rel: 0.5
+  water:
+    level: 400 mm          # acima do topo do cano
+    density:
+      value: 998
+      unit: kg/m^3
+      source:
+        note: "água doce limpa a 20 °C, valor de tabela arredondado"
+      confidence: estimado
+      tol_rel: 0.005

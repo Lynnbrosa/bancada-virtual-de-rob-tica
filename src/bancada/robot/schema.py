@@ -27,6 +27,7 @@ Vec3Length = tuple[Length, Length, Length]
 Vec3Angle = tuple[Angle, Angle, Angle]
 DragCoefficient = quantity_of("dimensionless")
 ReferenceArea = quantity_of("m^2")
+PropellerCoefficient = quantity_of("dimensionless")
 
 
 class Pose(BaseModel):
@@ -78,6 +79,34 @@ class Solid(BaseModel):
 Geometry = Annotated[Box | Cylinder | Sphere | Mesh | Solid, Field(discriminator="shape")]
 
 
+class Propeller(BaseModel):
+    """Helice no corpo, girando na junta (hinge) que liga o corpo ao pai. O modelo de
+    empuxo e torque, com os sinais e os limites, esta em physics/propeller.py."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    diameter: Length
+    # K_T e K_Q em aguas abertas com avanco nulo (J = 0).
+    thrust_coefficient: PropellerCoefficient
+    torque_coefficient: PropellerCoefficient
+    # Avanco J em que o empuxo (e o torque) chega a zero: define a reta K(J). Sem ele
+    # o coeficiente e constante, o que so vale com a helice parada na agua.
+    thrust_zero_advance: PropellerCoefficient | None = None
+    torque_zero_advance: PropellerCoefficient | None = None
+    # Mao da helice: "right" empurra no sentido do eixo da junta com giro positivo.
+    hand: Literal["right", "left"]
+
+    @model_validator(mode="after")
+    def _positive(self) -> Propeller:
+        if self.diameter <= 0:
+            raise ValueError("diâmetro da hélice tem que ser maior que zero")
+        for name in ("thrust_zero_advance", "torque_zero_advance"):
+            value = getattr(self, name)
+            if value is not None and value.si <= 0:
+                raise ValueError(f"{name} tem que ser maior que zero")
+        return self
+
+
 class Body(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -94,6 +123,9 @@ class Body(BaseModel):
     # cenario com fluido, exige drag_coefficient.
     drag_coefficient: DragCoefficient | None = None
     reference_area: ReferenceArea | None = None
+    # Helice (physics/propeller.py). A geometria do corpo e so o cubo: as pas nao
+    # colidem, e o arrasto delas ja esta em K_T.
+    propeller: Propeller | None = None
 
 
 class Joint(BaseModel):
