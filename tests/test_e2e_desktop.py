@@ -189,6 +189,12 @@ class TestPage:
         again.page.keyboard.press("Control+s")
         again.saved()
         assert chassis_mass(folder) == "750 g"
+        # Um rascunho a caminho quando o Ctrl+S sai pode ser gravado logo depois dele: a
+        # pagina o descarta em seguida. O que nao pode e ele ficar.
+        for _ in range(30):
+            if again.store.draft() is None:
+                break
+            again.page.wait_for_timeout(100)
         assert again.store.draft() is None
 
     def test_cancel_and_wrong_folder(self, program, tmp_path):

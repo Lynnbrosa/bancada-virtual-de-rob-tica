@@ -86,6 +86,25 @@ class Trace:
     notes: list[str] = field(default_factory=list)
 
 
+def model_notes(compiled: Compiled) -> list[str]:
+    """O que o modelo deste robo nao cobre. Vale para a referencia e para o lote."""
+    notes = []
+    battery = battery_model(compiled.battery)
+    if battery.voc_model != "curva":
+        notes.append(f"tensão em aberto da bateria pelo modelo '{battery.voc_model}' (sem curva)")
+    if any(m.part.rotor_inertia is None for m in compiled.motors):
+        notes.append(
+            "motor sem inércia do rotor: usado o valor padrão de regularização; resultados "
+            "de regime não dependem dele, mas aceleração e tempo de resposta não são válidos"
+        )
+    if any(
+        not (m.part.thermal_resistance_winding_ambient and m.part.thermal_capacitance)
+        for m in compiled.motors
+    ):
+        notes.append("motor sem dados térmicos: aquecimento do enrolamento não simulado")
+    return notes
+
+
 def run(
     compiled: Compiled,
     controller: Controller,
@@ -124,16 +143,7 @@ def run(
         nodes.append(ThermalNode(rth.si, cth.si) if rth and cth else None)
     temperature = np.full(n, ambient)
 
-    notes = []
-    if battery.voc_model != "curva":
-        notes.append(f"tensão em aberto da bateria pelo modelo '{battery.voc_model}' (sem curva)")
-    if any(m.part.rotor_inertia is None for m in compiled.motors):
-        notes.append(
-            "motor sem inércia do rotor: usado o valor padrão de regularização; resultados "
-            "de regime não dependem dele, mas aceleração e tempo de resposta não são válidos"
-        )
-    if any(node is None for node in nodes):
-        notes.append("motor sem dados térmicos: aquecimento do enrolamento não simulado")
+    notes = model_notes(compiled)
 
     # Agua e vento do cenario: forcas calculadas em Python a cada passo
     # (physics/fluid.py). Os geoms de volume do robo tem o nome do corpo.

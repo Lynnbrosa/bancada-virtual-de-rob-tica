@@ -421,24 +421,36 @@ def _repo_dir(name: str, arg: str | None = None) -> Path:
 
 
 def cmd_app(args: argparse.Namespace) -> int:
+    from bancada.desktop.startup import guarded
+
+    return guarded(lambda: _create_shortcut() if args.atalho else _open_app(args))
+
+
+def _create_shortcut() -> int:
+    from bancada.desktop.shortcut import ShortcutError, create_shortcut, default_folder
+    from bancada.desktop.startup import StartupError
+
     try:
-        import uvicorn  # noqa: F401
-        import webview  # noqa: F401
-    except ImportError:
-        print("o programa precisa do extra 'desktop': uv sync --extra desktop", file=sys.stderr)
-        return 2
+        print(f"atalho criado: {create_shortcut(default_folder())}")
+    except ShortcutError as exc:
+        raise StartupError(str(exc)) from exc
+    return 0
+
+
+def _open_app(args: argparse.Namespace) -> int:
     from bancada.desktop.projects import ProjectError
+    from bancada.desktop.startup import WEB_DIST, StartupError, check_requirements
     from bancada.desktop.window import run_window
 
+    check_requirements()
     parts = _repo_dir("parts", args.parts or os.environ.get("BANCADA_PARTS_DIR"))
     project = Path(args.project) if args.project else None
     if project is not None and project.is_file():
         project = project.parent  # duplo clique no robo.yaml
     try:
-        run_window(parts, _repo_dir("examples", args.workspace), project)
+        run_window(parts, _repo_dir("examples", args.workspace), project, web_dir=WEB_DIST)
     except ProjectError as exc:
-        print(f"não abriu: {exc}", file=sys.stderr)
-        return 1
+        raise StartupError(f"não abriu: {exc}") from exc
     return 0
 
 
@@ -485,6 +497,11 @@ def build_parser() -> argparse.ArgumentParser:
     app.add_argument("project", nargs="?", help="pasta do projeto, ou o robo.yaml dela")
     app.add_argument("--parts")
     app.add_argument("--workspace", help="pasta com os projetos de exemplo")
+    app.add_argument(
+        "--atalho",
+        action="store_true",
+        help="cria o atalho que abre o programa sem terminal, em vez de abrir a janela",
+    )
     app.set_defaults(func=cmd_app)
 
     serve = sub.add_parser("serve", help="interface web local (so em 127.0.0.1)")

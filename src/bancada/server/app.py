@@ -1183,6 +1183,17 @@ def create_app(
 
     app.include_router(live_router(Path(parts_dir), workspace))
 
+    from bancada.server.crowd import crowd_router
+
+    def crowd_inputs(message: dict):
+        robot = _parse(Robot, message.get("robot"), "robot")
+        scenario = _parse(Scenario, message.get("scenario"), "scenario")
+        _no_external_mesh(robot)
+        _no_external_scan(scenario)
+        return robot, library(), scenario, project_dir(message.get("project"))
+
+    app.include_router(crowd_router(crowd_inputs))
+
     if web_dir is None:
         web_dir = Path(__file__).resolve().parents[3] / "web" / "dist"
     if Path(web_dir).is_dir():

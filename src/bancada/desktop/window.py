@@ -8,14 +8,17 @@ from __future__ import annotations
 
 import functools
 import socket
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from bancada.desktop.projects import ProjectConflict, ProjectError, ProjectStore
+from bancada.desktop.shortcut import ICON
 
 TITLE = "bancada"
+APP_ID = "Bancada.Programa"
 # A pagina guarda a disposicao dos blocos por endereco, entao a porta tem que ser a mesma
 # entre uma vez e outra. Ocupada (outra janela aberta), vale qualquer porta livre.
 PREFERRED_PORT = 47610
@@ -134,7 +137,8 @@ class LocalServer:
         except OSError:
             self._socket.bind(("127.0.0.1", 0))
         self.url = f"http://127.0.0.1:{self._socket.getsockname()[1]}/"
-        self._server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+        # Sem cor: para decidir sozinho o uvicorn consulta sys.stdout, que no pythonw e None.
+        self._server = uvicorn.Server(uvicorn.Config(app, log_level="warning", use_colors=False))
         self._thread = threading.Thread(
             target=self._server.run, kwargs={"sockets": [self._socket]}, daemon=True
         )
@@ -151,6 +155,15 @@ class LocalServer:
     def stop(self) -> None:
         self._server.should_exit = True
         self._thread.join(timeout=5)
+
+
+def _own_taskbar_button() -> None:
+    """Sem isto a barra de tarefas do Windows junta a janela com as do Python e mostra o
+    icone dele. Tem que vir antes da primeira janela."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
 
 
 def run_window(
@@ -183,6 +196,7 @@ def run_window(
             return None
         return picked if isinstance(picked, str) else picked[0]
 
+    _own_taskbar_button()
     bridge = Bridge(store, choose_open, choose_save, lambda t: window.set_title(t), start)
     webview.settings["ALLOW_DOWNLOADS"] = True  # STL, STEP, relatorio
     window = webview.create_window(
@@ -205,6 +219,9 @@ def run_window(
             (lambda: on_ready(window, bridge)) if on_ready else None,
             private_mode=False,  # guarda tema e disposicao entre uma vez e outra
             storage_path=str(store.state / "janela"),
+            # A documentacao do pywebview diz so GTK e Qt, mas a janela do Windows tambem o
+            # usa (platforms/winforms.py). No GTK um formato nao suportado impediria de abrir.
+            icon=str(ICON) if sys.platform == "win32" else None,
         )
     finally:
         server.stop()

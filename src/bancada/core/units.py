@@ -6,6 +6,8 @@ A conversao acontece uma vez, na borda (leitura de arquivo), e fica registrada.
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import pint
 
 # Um unico registro para o processo todo. Quantidades de registros diferentes
@@ -35,6 +37,10 @@ def _quantity(value: float | str, unit: str | None = None) -> pint.Quantity:
         raise DimensionError(f"nao consegui ler '{value} {unit or ''}' ({exc})") from exc
 
 
+# O mesmo par volta milhares de vezes quando se compila uma copia do robo por sorteio
+# (verdict/crowd.py), e a conta do pint domina o tempo. O resultado guardado e o proprio
+# resultado do pint, entao nenhum numero muda.
+@lru_cache(maxsize=65536)
 def to_si(value: float, unit: str) -> tuple[float, str]:
     """Converte (valor, unidade) para SI base. Devolve (valor_si, unidade_si).
 

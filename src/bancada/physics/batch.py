@@ -284,6 +284,8 @@ def _check_same_structure(a: mujoco.MjModel, b: mujoco.MjModel) -> None:
         if not isinstance(x, np.ndarray) or x.dtype.kind not in "fiub":
             continue
         y = getattr(b, name)
+        if x.shape == y.shape and x.tobytes() == y.tobytes():
+            continue  # caminho rapido: identicos bit a bit
         if x.shape != y.shape or not np.array_equal(x, y, equal_nan=x.dtype.kind == "f"):
             raise BatchError(
                 f"o campo '{name}' do modelo difere entre os mundos e o lote não o leva "
@@ -1007,6 +1009,13 @@ class BatchSim:
             over_discharge=(flags & FLAG_OVER_DISCHARGE) != 0,
         )
 
+    def body_poses(self) -> np.ndarray:
+        """(N, corpos moveis, 7) float32: posicao e quaternio (w, x, y, z) de cada corpo no
+        mundo, para desenhar. So depois de um `step`. O MuJoCo atualiza xpos e xquat no
+        inicio do passo, entao esta pose esta um passo de fisica atras de `read()`."""
+        xpos, xquat = self._impl.body_frames()
+        return np.concatenate([xpos[:, 1:], xquat[:, 1:]], axis=2).astype(np.float32)
+
     def overflow(self) -> str | None:
         """Texto do problema se algum mundo estourou a memoria reservada de contatos
         ou restricoes (so no motor 'warp'); None se esta tudo certo. Com estouro, o
@@ -1086,6 +1095,9 @@ class _MujocoEngine:
             "consumed": s.consumed.copy(),
             "energy": s.energy.copy(),
         }
+
+    def body_frames(self) -> tuple[np.ndarray, np.ndarray]:
+        return np.stack([d.xpos for d in self.datas]), np.stack([d.xquat for d in self.datas])
 
     def overflow(self) -> str | None:
         return None
@@ -1183,6 +1195,9 @@ class _WarpEngine:
         raw["qpos"] = self.data.qpos.numpy()
         raw["qvel"] = self.data.qvel.numpy()
         return raw
+
+    def body_frames(self) -> tuple[np.ndarray, np.ndarray]:
+        return self.data.xpos.numpy(), self.data.xquat.numpy()
 
     def overflow(self) -> str | None:
         nefc = int(self.data.nefc.numpy().max())
