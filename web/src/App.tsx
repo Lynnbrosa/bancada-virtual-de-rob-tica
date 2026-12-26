@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useReducer } from "react";
 import { api, errorsOf } from "./api";
 import { Palette } from "./components/Catalog";
+import { Crowd } from "./components/Crowd";
 import { Dock } from "./components/Dock";
 import { Electrical } from "./components/Electrical";
 import { ErrorPanel } from "./components/ErrorPanel";
@@ -15,6 +16,7 @@ import { Start } from "./components/Start";
 import { Steps } from "./components/Steps";
 import { TopBar, useProjectActions } from "./components/TopBar";
 import { Viewport } from "./components/Viewport";
+import { crowd } from "./crowd";
 import { sim } from "./sim";
 import { initialShop, ShopContext, shopReducer, useShop, useShopBuild } from "./shop/store";
 import { DesktopProvider, useDesktop } from "./desktop";
@@ -30,6 +32,7 @@ const TABS: { id: State["tab"]; label: string }[] = [
   { id: "3d", label: "Vista 3D" },
   { id: "eletrica", label: "Elétrica" },
   { id: "oficina", label: "Oficina" },
+  { id: "multidao", label: "Multidão" },
 ];
 
 function ViewTabs() {
@@ -65,6 +68,8 @@ function Workspace() {
   const { shop, shopDispatch } = useShop();
   const { doc, revision } = state;
   const inShop = doc !== null && state.tab === "oficina";
+  // Na multidao a cena usa a largura toda: as colunas ficam montadas, so escondidas.
+  const inCrowd = doc !== null && state.tab === "multidao";
   useShopBuild(shop, shopDispatch);
   const { pending, clearPending } = useDesktop();
   const { openProject } = useProjectActions();
@@ -83,7 +88,10 @@ function Workspace() {
   }, [dispatch]);
 
   // Outro robo na tela (inclusive por desfazer): a corrida guardada nao e dele.
-  useEffect(() => sim.reset(), [state.loads]);
+  useEffect(() => {
+    sim.reset();
+    crowd.reset();
+  }, [state.loads]);
 
   // Validacao: espera o usuario parar de editar, cancela o pedido anterior.
   useEffect(() => {
@@ -153,14 +161,14 @@ function Workspace() {
 
   return (
     <div
-      className={doc ? "app" : "app empty"}
+      className={inCrowd ? "app alone" : doc ? "app" : "app empty"}
       data-testid="app"
       data-revision={state.revision}
       data-checked={state.checkedRevision}
       data-wiring={state.wiringRevision}
     >
       <TopBar />
-      <aside className="column left">
+      <aside className="column left" hidden={inCrowd}>
         {inShop ? (
           <ShopLeft />
         ) : (
@@ -175,17 +183,18 @@ function Workspace() {
       </aside>
       <main className="center">
         {doc && <ViewTabs />}
-        {doc && !inShop && <Steps />}
+        {doc && !inShop && !inCrowd && <Steps />}
         <ErrorPanel />
         {/* A vista 3D continua montada por baixo da eletrica: guarda a camera e nao
             desmonta os rotulos HTML da cena no meio de um quadro. */}
         {doc ? <Viewport hidden={state.tab !== "3d"} /> : <Start />}
         {doc && state.tab === "eletrica" && <Electrical />}
+        {inCrowd && <Crowd />}
         {inShop && <ShopCenter />}
         {doc && state.tab === "3d" && <Dock />}
       </main>
       {doc && (
-        <aside className="column right">
+        <aside className="column right" hidden={inCrowd}>
           {inShop ? (
             <ShopRight />
           ) : (

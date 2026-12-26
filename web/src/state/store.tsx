@@ -65,7 +65,7 @@ export interface State {
   // structureKey do documento que gerou `check`.
   checkedStructure: string;
   // Aba do centro. Separada de `view`, que toda edicao leva de volta para "edit".
-  tab: "3d" | "eletrica" | "oficina";
+  tab: "3d" | "eletrica" | "oficina" | "multidao";
   // Achados das ligacoes (POST /api/wiring) e a revisao a que pertencem.
   wiring: WiringResult | null;
   wiringRevision: number;

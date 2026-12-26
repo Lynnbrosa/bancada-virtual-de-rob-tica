@@ -328,3 +328,38 @@ export type Selection =
   | { kind: "body" | "joint" | "mount"; name: string }
   | { kind: "wire"; name: string }
   | null;
+
+// Multidao (WS /api/crowd): a mensagem que abre a corrida e a que fecha. Os quadros
+// sao binarios; a ordem dos numeros esta em crowd.ts. As listas por mundo tem uma
+// copia a mais do que o pedido: o mundo 0, nominal, fora de counts, share e interval.
+export interface CrowdStart {
+  scene: Scene;
+  bodies: string[];
+  worlds: number;
+  frame_period: number;
+  duration: number;
+  goal: number;
+  angle_deg: number;
+  uphill: number[];
+  lateral: number[];
+  size: number[];
+  device: "GPU" | "CPU";
+  // `owner` e o id da peca ou "cenario".
+  parameters: { owner: string; field: string; tolerance: number }[];
+  // Por mundo, um fator por parametro: 1 e o valor da peca.
+  factors: number[][];
+}
+
+export interface CrowdEnd {
+  outcomes: number[];
+  arrival: (number | null)[];
+  counts: Record<string, number>;
+  share: number;
+  interval: [number, number];
+  causes: { owner: string; field: string; strength: number }[];
+  // `limits_deg`: inclinacao maxima de cada mundo pela conta analitica, 0 = nominal.
+  analytic: { share: number; agreement: number; limits_deg?: number[] } | null;
+  elapsed: number;
+  speedup: number;
+  notes: string[];
+}

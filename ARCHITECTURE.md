@@ -999,3 +999,34 @@ O que saiu diferente do desenho acima vale mais que o desenho; os nomes abaixo s
 - `server/live.py`: WebSocket `/api/twin` com real e simulado lado a lado; com `BANCADA_DRY_RUN` no padrão não abre porta nem rede.
 - O firmware emite o quadro 0x83 quando o PC pede; corrente e IMU não existem na HAL, então a calibração ao vivo fica sem corrente.
 - Nada foi conferido com robô físico: a calibração é simulação contra simulação, então o erro do próprio modelo não aparece.
+
+## 25. O programa em janela própria
+
+`bancada app [pasta]` (extra `desktop`) abre as telas da seção 19 numa janela nativa com o pywebview (BSD-3), que no Windows usa o WebView2 do sistema. O cálculo continua no mesmo processo Python; o modo navegador (`bancada serve`) não mudou e é o que os testes usam.
+
+- **Quem grava arquivo.** Só `desktop/projects.py`. O servidor web continua sem gravar nada, e a página nunca manda um caminho: a pasta é escolhida na janela do sistema, e a página recebe um nome.
+- **Salvar.** Regrava só o arquivo cujo conteúdo mudou, guarda a versão anterior em `.bak` e recusa se o arquivo mudou no disco depois de aberto (a tela pergunta). Os comentários do YAML não sobrevivem ao salvar; ficam no `.bak`. Exemplo aberto é sempre salvo como cópia, com as malhas que ele usa.
+- **Rascunho.** O trabalho não salvo vai para `~/.bancada/rascunho.json` (ou `BANCADA_STATE_DIR`) e é oferecido na abertura seguinte.
+- **Verificação.** A página é testada no Chromium com a ponte de verdade (`tests/test_e2e_desktop.py`). A janela nativa tem um teste que só roda com `BANCADA_DESKTOP=1`: passou no Windows 11, com a cena na RTX 5060. **No Linux a janela nunca foi aberta**, e o motor de navegador lá é outro (WebKitGTK).
+
+Falta: tarefas longas em segundo plano, painel do ESP32 e do gêmeo digital, instalador.
+
+## 26. Multidão: o Monte Carlo com a simulação completa
+
+Mil cópias do robô, cada uma com as tolerâncias das peças e o atrito sorteados (`verdict/sampling.py`), sobem a mesma rampa ao mesmo tempo na GPU, ao vivo na tela. `verdict/crowd.py` prepara, corre e classifica; `server/crowd.py` transmite (WebSocket `/api/crowd`, quadros binários).
+
+Os vereditos da seção 16 sorteiam sobre os modelos de regime, porque a simulação completa era lenta demais. Aqui o sorteio passa pela simulação completa, e os dois caminhos se conferem **cópia a cópia**.
+
+| Conferência (`robo_4_rodas`, 6 s, meta de 1 m) | Resultado |
+|---|---|
+| 256 cópias a 33° e 256 a 40°, simulação contra conta analítica | concordam em todas |
+| 1024 cópias a 33° | concordam em mais de 99% (99,1% e 99,5% em duas corridas) |
+| Limite de atrito contra a tangente da inclinação | passa em teste, fora de uma faixa de 2% em torno do limite |
+| Cópia nominal contra a simulação de referência | distância dentro de 0,5% |
+
+- **Desempenho medido na RTX 5060:** 1024 cópias preparam em 4,5 s e 6 s de corrida levam 6,2 s. O preparo custava 49 ms por cópia e caiu para cerca de 5 ms guardando as conversões de unidade já feitas (`core/units.to_si`); nenhum número muda.
+- **Desfechos:** chegou, patinou (rodas girando sem avançar), tombou (mais de 60° da normal), sem força (rodas paradas ou empurradas para trás), desligou (subtensão do driver), lento (subia, mas não deu tempo). Entre chegar e tombar vale o que acontece primeiro; "desligou" só aparece em quem não chegou nem tombou.
+- **O que decidiu:** correlação ao quadrado entre o fator sorteado e ter chegado, só acima do que o acaso daria (0,1% de chance de uma causa falsa, somando todos os parâmetros). Não separa parâmetros que agem juntos.
+- **Recusas:** roda que empurra para trás com comando positivo (o robô andaria para trás e sairia como "patinou"), base fixa, rodas de raios diferentes, corrida de menos de 1,5 s. Se a conta analítica discordar da simulação em mais de 10% das cópias, a curva por inclinação some da tela.
+- **Limites:** as cópias não se tocam, lado a lado só na tela. Os quatro motores de uma cópia recebem o mesmo fator. Só piso plano e rampa, robô de rodas de mesmo raio. O comando sobe em 1 s, mais rápido que o ensaio quase estático da seção 15, então perto do limite de tombamento a simulação pode tombar antes da conta. Sem GPU roda em CPU, bem mais devagar.
+- **Repetição:** o sorteio é idêntico com a mesma semente, mas a física na GPU é em precisão simples e paralela. Entre duas corridas iguais, algumas cópias no limite trocaram de desfecho (a 40°, 227 patinaram e 6 tombaram numa, 223 e 10 na outra; as que chegaram foram as mesmas 20 em número).

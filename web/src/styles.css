@@ -2232,3 +2232,319 @@ path.sketch-entity {
     gap: 6px;
   }
 }
+
+/* --- multidao --- */
+/* So a cena, na largura toda da janela. */
+.app.alone {
+  grid-template-columns: minmax(0, 1fr);
+}
+.column[hidden] {
+  display: none;
+}
+/* Situacao e desfecho dos robos: 0 subindo, 1 chegou, 2 patinou, 3 tombou, 4 sem
+   forca, 5 desligou, 6 lento. Os mesmos valores estao em CrowdView.tsx. */
+:root {
+  --crowd-0: #c3c7cb;
+  --crowd-1: var(--cat-3);
+  --crowd-2: var(--cat-4);
+  --crowd-3: var(--bad);
+  --crowd-4: #6b4fc8;
+  --crowd-5: var(--cat-5);
+  --crowd-6: var(--cat-1);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --crowd-0: #a9afb5;
+    --crowd-2: var(--warn);
+    --crowd-4: #a08cf0;
+  }
+}
+.crowd {
+  flex: 1 1 0;
+  min-height: 160px;
+  display: flex;
+  flex-direction: column;
+  background: var(--view);
+}
+.crowd-command {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.crowd-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 88px;
+}
+.crowd-field.wide {
+  flex: 1;
+  width: auto;
+  min-width: 120px;
+}
+.crowd-field.wide .scrubber {
+  flex: none;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+}
+.crowd-field strong {
+  color: var(--text);
+}
+.crowd-stage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 140px;
+  overflow: hidden;
+}
+.crowd-canvas,
+.crowd-tags {
+  position: absolute;
+  inset: 0;
+}
+.crowd-tags {
+  overflow: hidden;
+  pointer-events: none;
+}
+.crowd-tags > .cota {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.crowd-over {
+  position: absolute;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.crowd-over.left {
+  left: 12px;
+  align-items: flex-start;
+  max-width: 50%;
+}
+.crowd-over.right {
+  right: 12px;
+}
+.crowd-live,
+.crowd-card,
+.crowd-stale {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 8px 12px;
+}
+.crowd-live {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.crowd-live li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--text2);
+}
+.crowd-live strong {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+.crowd-stale {
+  border-left: 3px solid var(--warn);
+}
+.crowd-slid {
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--mat);
+  color: var(--text2);
+  font-size: 12px;
+}
+.crowd-card {
+  width: 232px;
+  pointer-events: auto;
+}
+.crowd-card.quiet {
+  width: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 12px;
+  color: var(--text2);
+}
+.crowd-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -4px -8px 0 0;
+}
+.crowd-state {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-weight: 500;
+}
+.crowd-card dl,
+.crowd-off li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 12px;
+}
+.crowd-card dl {
+  margin: 4px 0 8px;
+  color: var(--text2);
+}
+.crowd-card dd {
+  color: var(--text);
+}
+.crowd-alone {
+  position: absolute;
+  left: 12px;
+  bottom: 8px;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--mat);
+  color: var(--text2);
+  font-size: 12px;
+  pointer-events: none;
+}
+.crowd-message {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.crowd-intro {
+  max-width: 56ch;
+}
+.crowd-intro p {
+  margin-top: 8px;
+  color: var(--text2);
+}
+.crowd-prepare {
+  width: min(360px, 100%);
+}
+.crowd-prepare p {
+  margin-bottom: 8px;
+  font-size: 16px;
+}
+.crowd-problem {
+  max-width: 64ch;
+  max-height: 100%;
+  overflow-y: auto;
+}
+.crowd-problem h2 {
+  margin-bottom: 8px;
+}
+.crowd-track {
+  display: block;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--hover);
+  overflow: hidden;
+}
+.crowd-track > i {
+  display: block;
+  height: 100%;
+  background: var(--series);
+}
+.crowd-result {
+  flex: none;
+  min-height: 208px;
+  max-height: 50vh;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+  gap: 8px 24px;
+  padding: 8px 12px;
+  background: var(--bg);
+}
+.crowd-result.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+/* Os limites do modelo, por extenso, embaixo das colunas. */
+.crowd-notes {
+  grid-column: 1 / -1;
+  color: var(--text2);
+  font-size: 11px;
+  line-height: 14px;
+}
+.crowd-result.four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.crowd-result > section {
+  min-width: 0;
+}
+.crowd-result .chart {
+  align-self: start;
+}
+.crowd-result .chart > p {
+  font-size: 11px;
+  line-height: 14px;
+}
+.crowd-result h2 {
+  margin-bottom: 4px;
+}
+.crowd-wait {
+  margin-bottom: 12px;
+  color: var(--text2);
+}
+.crowd-share {
+  font-size: 16px;
+  line-height: 36px;
+}
+.crowd-share strong {
+  font-size: 36px;
+  font-weight: 600;
+}
+.crowd-bars {
+  margin-top: 4px;
+}
+.crowd-bars li {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) 36px;
+  gap: 8px;
+  align-items: center;
+  line-height: 18px;
+}
+.crowd-bars li > .mono {
+  text-align: right;
+}
+.crowd-bars li.zero {
+  color: var(--text3);
+}
+.crowd-causes li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  gap: 8px;
+  align-items: center;
+}
+.crowd-causes li > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crowd-analytic {
+  margin-top: 8px;
+}
+.crowd-band {
+  fill: var(--band);
+}
+.crowd-goal-line {
+  stroke: var(--text2);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+.crowd-safe {
+  white-space: nowrap;
+}
+.crowd-safe strong {
+  font-size: 16px;
+  font-weight: 600;
+}
