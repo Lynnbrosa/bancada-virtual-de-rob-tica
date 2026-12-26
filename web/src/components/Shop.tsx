@@ -3,9 +3,9 @@
 // Tres pedacos, um por coluna da tela: ShopLeft, ShopCenter e ShopRight.
 
 import { ArrowDown, ArrowUp, Plus, Redo2, Trash2, Undo2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { api, download, errorsOf } from "../api";
-import { mountTypeLabel } from "../categories";
+import { categoryLabel, mountTypeLabel } from "../categories";
 import {
   DIRECTIONS,
   emptyPiece,
@@ -36,7 +36,7 @@ import {
 import { useShop } from "../shop/store";
 import { uniqueName, type Op } from "../state/ops";
 import { useStore } from "../state/store";
-import type { ApiError } from "../types";
+import type { ApiError, Part } from "../types";
 import { num } from "../units";
 import { ShopSketch } from "./ShopSketch";
 import { ShopView } from "./ShopView";
@@ -63,11 +63,23 @@ const materialOptions = (materials: ReturnType<typeof useMaterials>) =>
 
 // --- coluna esquerda: peca, parametros e historico ---------------------------------
 
-function TemplateDialog({ onClose }: { onClose: () => void }) {
+// Pecas para escolher num modelo: primeiro as que ja estao no robo, depois por categoria.
+function partGroups(parts: Part[], used: Set<string>): [string, Part[]][] {
+  const out = new Map<string, Part[]>();
+  for (const p of parts) {
+    if (p.category === "material") continue;
+    const label = used.has(p.id) ? "Já no robô" : categoryLabel(p.category);
+    out.set(label, [...(out.get(label) ?? []), p]);
+  }
+  return [...out.entries()].sort(([a], [b]) => (a === "Já no robô" ? -1 : b === "Já no robô" ? 1 : a.localeCompare(b)));
+}
+
+function TemplateDialog({ initial, onClose }: { initial?: string; onClose: () => void }) {
   const { state } = useStore();
   const { shop, shopDispatch } = useShop();
   const materials = useMaterials();
-  const [id, setId] = useState(shop.templates[0]?.id ?? "");
+  const [id, setId] = useState(initial ?? shop.templates[0]?.id ?? "");
+  const form = useRef<HTMLDivElement>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<ApiError[]>([]);
   const [busy, setBusy] = useState(false);
@@ -96,12 +108,25 @@ function TemplateDialog({ onClose }: { onClose: () => void }) {
   const generate = async () => {
     if (!template) return;
     const args: Record<string, unknown> = {};
+    const empty: typeof template.args = [];
     for (const arg of template.args) {
       const fallback =
         arg.kind === "material" ? materialDefault(arg.default) : arg.default === null || arg.default === undefined ? "" : String(arg.default);
       const raw = valueOf(arg.name, fallback).trim();
+      if (raw === "" && arg.required) empty.push(arg);
       if (raw === "") continue;
       args[arg.name] = arg.kind === "inteiro" ? Number(raw) : raw;
+    }
+    // Campo obrigatorio vazio: diz qual pelo nome que esta na tela e leva o foco a ele.
+    if (empty.length > 0) {
+      setErrors(
+        empty.map((arg) => ({
+          where: arg.title,
+          message: arg.kind === "peca" ? "escolha uma peça da biblioteca para gerar o modelo" : "preencha este campo para gerar o modelo",
+        })),
+      );
+      form.current?.querySelector<HTMLElement>(`[data-testid="template-arg-${empty[0].name}"]`)?.focus();
+      return;
     }
     setBusy(true);
     setErrors([]);
@@ -122,7 +147,7 @@ function TemplateDialog({ onClose }: { onClose: () => void }) {
       {shop.templates.length === 0 ? (
         <p className="muted">O servidor não devolveu modelos prontos.</p>
       ) : (
-        <div className="form-stack">
+        <div className="form-stack" ref={form}>
           <SelectRow
             label="Modelo"
             value={id}
@@ -132,20 +157,38 @@ function TemplateDialog({ onClose }: { onClose: () => void }) {
           />
           {template && <p className="inline-note">{template.description}</p>}
           {template?.args.map((arg) => {
-            const label = arg.required ? arg.title : `${arg.title} (opcional)`;
+            // Campo que ja vem preenchido nao precisa do aviso de opcional.
+            const filled = arg.default !== null && arg.default !== undefined;
+            const label = arg.required || filled ? arg.title : `${arg.title} (opcional)`;
             const testId = `template-arg-${arg.name}`;
             const set = (text: string) => setValues((v) => ({ ...v, [arg.name]: text }));
             if (arg.kind === "peca") {
-              const options = state.parts.filter((p) => p.category !== "material").map((p) => ({ value: p.id, label: `${p.model} (${p.id})` }));
+              const used = new Set((state.doc?.robot.mounts ?? []).map((m) => m.part));
               return (
                 <div key={arg.name}>
-                  <SelectRow
-                    label={label}
-                    value={valueOf(arg.name, "")}
-                    testId={testId}
-                    options={[{ value: "", label: arg.required ? "Escolha a peça" : "Nenhuma" }, ...options]}
-                    onChange={set}
-                  />
+                  <div className="row">
+                    <span className="row-label">{label}</span>
+                    <div className="row-control">
+                      <select
+                        className="input"
+                        aria-label={label}
+                        value={valueOf(arg.name, "")}
+                        data-testid={testId}
+                        onChange={(e) => set(e.target.value)}
+                      >
+                        <option value="">{arg.required ? "Escolha a peça" : "Nenhuma"}</option>
+                        {partGroups(state.parts, used).map(([group, parts]) => (
+                          <optgroup key={group} label={group}>
+                            {parts.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.model} ({p.id})
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
                   {arg.needs && <p className="inline-note indent">Precisa de: {arg.needs}.</p>}
                 </div>
               );
@@ -238,7 +281,16 @@ function ParamsPanel({ doc }: { doc: PecaDoc }) {
           const literal = r && r.text.replace(/\s/g, "") === expression.replace(/\s/g, "");
           return (
             <li key={key} className="param" title={shop.origins[key]}>
-              <span className="param-name mono">{key}</span>
+              <span className="param-name mono">
+                {/* Nome comprido quebra no sublinhado, em vez de ser cortado. */}
+                {key.split("_").map((word, i) => (
+                  <Fragment key={i}>
+                    {i > 0 && "_"}
+                    {i > 0 && <wbr />}
+                    {word}
+                  </Fragment>
+                ))}
+              </span>
               <TextField
                 value={expression}
                 label={`Valor de ${key}`}
@@ -581,8 +633,18 @@ function boxText(build: { bounding_box: { min: number[]; max: number[] } }): str
   return [0, 1, 2].map((i) => num((max[i] - min[i]) * 1e3, 1)).join(" × ");
 }
 
+// Leva a coluna da direita ate o botao que poe a peca no robo: numa tela baixa ele
+// fica abaixo da massa e dos pontos de fixacao, fora da vista.
+function showUse() {
+  const button = document.querySelector<HTMLElement>("[data-testid=shop-use-place]");
+  button?.scrollIntoView({ block: "end" });
+  button?.focus({ preventScroll: true });
+}
+
 export function ShopCenter() {
+  const { state: app } = useStore();
   const { shop, shopDispatch } = useShop();
+  const [template, setTemplate] = useState<string | null>(null);
   const [mode, setMode] = useState<"peca" | "esboco">("esboco");
   const [fitKey, setFitKey] = useState(0);
   const doc = shop.doc;
@@ -615,16 +677,23 @@ export function ShopCenter() {
           {state === "ok" && shop.build && `${shop.build.name}: ${boxText(shop.build)} mm`}
           {state === "erro" && "A peça não pôde ser construída"}
         </span>
-        {sketch && (
-          <div className="segmented" role="group" aria-label="O que mostrar">
-            <button type="button" className={showSketch ? "button active" : "button"} aria-pressed={showSketch} data-testid="shop-show-sketch" onClick={() => setMode("esboco")}>
-              Esboço {sketch.id}
+        <div className="shop-bar-actions">
+          {sketch && (
+            <div className="segmented" role="group" aria-label="O que mostrar">
+              <button type="button" className={showSketch ? "button active" : "button"} aria-pressed={showSketch} data-testid="shop-show-sketch" onClick={() => setMode("esboco")}>
+                Esboço {sketch.id}
+              </button>
+              <button type="button" className={!showSketch ? "button active" : "button"} aria-pressed={!showSketch} data-testid="shop-show-piece" onClick={() => setMode("peca")}>
+                Peça
+              </button>
+            </div>
+          )}
+          {doc && app.doc && (
+            <button type="button" className="button" data-testid="shop-go-use" onClick={showUse}>
+              Usar no robô
             </button>
-            <button type="button" className={!showSketch ? "button active" : "button"} aria-pressed={!showSketch} data-testid="shop-show-piece" onClick={() => setMode("peca")}>
-              Peça
-            </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
       {state === "erro" && shop.failure && (
         <div className="shop-error" role="alert" data-testid="shop-error" data-feature={shop.failure.feature ?? ""}>
@@ -644,6 +713,23 @@ export function ShopCenter() {
           />
         ) : shop.build ? (
           <ShopView build={shop.build} fitKey={fitKey} />
+        ) : !open && shop.templates.length > 0 ? (
+          <div className="shop-start" data-testid="shop-start">
+            <h2>Comece por um modelo pronto</h2>
+            <p className="muted">
+              Escolha o mais parecido com a peça de que você precisa, ajuste as medidas em Parâmetros e clique em Colocar no robô.
+            </p>
+            <ul>
+              {shop.templates.map((t) => (
+                <li key={t.id}>
+                  <button type="button" className="shop-start-item" data-testid={`shop-start-${t.id}`} onClick={() => setTemplate(t.id)}>
+                    <span className="shop-start-title">{t.title}</span>
+                    <span className="muted">{t.description}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         ) : (
           <p className="viewport-message">
             {!open
@@ -654,6 +740,7 @@ export function ShopCenter() {
           </p>
         )}
       </div>
+      {template !== null && <TemplateDialog initial={template} onClose={() => setTemplate(null)} />}
     </div>
   );
 }

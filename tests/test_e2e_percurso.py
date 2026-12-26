@@ -396,3 +396,30 @@ def test_screenshots_of_the_path(browser, server, scheme, width):
     shot("cano")
     assert problems == []
     page.context.close()
+
+
+def test_side_columns_fold_and_a_step_opens_what_it_needs(page):
+    open_robot(page)
+    canvas = page.get_by_test_id("viewport")
+    narrow = canvas.bounding_box()["width"]
+    page.get_by_test_id("toggle-left").click()
+    page.get_by_test_id("toggle-right").click()
+    assert not page.get_by_test_id("palette").is_visible()
+    assert not page.get_by_test_id("sim-panel").is_visible()
+    assert canvas.bounding_box()["width"] > narrow + 500
+    # Simular fica junto da vista 3D, com a duracao e o cenario da coluna recolhida.
+    page.get_by_test_id("timeline-run").click()
+    page.locator("[data-testid=step-simulacao][data-tone=ok]").wait_for(timeout=60_000)
+    # A escolha vale para a proxima visita.
+    page.reload()
+    open_robot(page)
+    assert not page.get_by_test_id("palette").is_visible()
+    # A etapa abre a coluna e a secao fechadas, e mostra onde parou.
+    page.get_by_test_id("toggle-right").click()
+    page.get_by_test_id("mission-panel").locator("summary").click()
+    assert not page.get_by_test_id("verdict-run").is_visible()
+    page.get_by_test_id("toggle-right").click()
+    step(page, "veredito").click()
+    page.locator("[data-testid=verdict-run].revealed").wait_for()
+    assert page.get_by_test_id("verdict-run").is_visible()
+    assert not page.get_by_test_id("palette").is_visible()

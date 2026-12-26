@@ -1,6 +1,7 @@
 // Arranjo da tela e os efeitos globais: carregar a biblioteca e, depois de cada
 // mudanca, validar o documento e conferir as ligacoes eletricas no servidor.
 
+import { PanelLeft, PanelRight } from "lucide-react";
 import { useEffect, useMemo, useReducer } from "react";
 import { api, errorsOf } from "./api";
 import { Palette } from "./components/Catalog";
@@ -16,6 +17,8 @@ import { Start } from "./components/Start";
 import { Steps } from "./components/Steps";
 import { TopBar, useProjectActions } from "./components/TopBar";
 import { Viewport } from "./components/Viewport";
+import { ICON } from "./components/ui";
+import { setCollapsed, useCollapsed, type Side } from "./columns";
 import { crowd } from "./crowd";
 import { sim } from "./sim";
 import { initialShop, ShopContext, shopReducer, useShop, useShopBuild } from "./shop/store";
@@ -35,30 +38,57 @@ const TABS: { id: State["tab"]; label: string }[] = [
   { id: "multidao", label: "Multidão" },
 ];
 
+// Recolhe ou abre uma coluna lateral, na ponta das abas do mesmo lado.
+function ColumnToggle({ side, name }: { side: Side; name: string }) {
+  const closed = useCollapsed()[side];
+  const Icon = side === "left" ? PanelLeft : PanelRight;
+  const label = closed ? `Mostrar ${name}` : `Recolher ${name}`;
+  return (
+    <button
+      type="button"
+      className={side === "right" ? "icon-button column-toggle end" : "icon-button column-toggle"}
+      title={label}
+      aria-label={label}
+      aria-expanded={!closed}
+      data-testid={`toggle-${side}`}
+      onClick={() => setCollapsed(side, !closed)}
+    >
+      <Icon {...ICON} />
+    </button>
+  );
+}
+
 function ViewTabs() {
   const { state, dispatch } = useStore();
   const problems = state.wiringRevision === state.revision ? (state.wiring?.findings ?? []) : [];
   const errors = problems.filter((f) => f.severity === "erro").length;
+  // Na multidao nao ha colunas para recolher.
+  const columns = state.tab !== "multidao";
   return (
-    <div className="tabs view-tabs" role="tablist" aria-label="Vistas do projeto">
-      {TABS.map((tab) => (
-        <button
-          key={tab.id}
-          type="button"
-          role="tab"
-          aria-selected={state.tab === tab.id}
-          className={state.tab === tab.id ? "tab active" : "tab"}
-          data-testid={`view-tab-${tab.id}`}
-          onClick={() => dispatch({ type: "tab", tab: tab.id })}
-        >
-          {tab.label}
-          {tab.id === "eletrica" && errors > 0 && (
-            <span className="count bad" data-testid="view-tab-errors">
-              {errors === 1 ? "1 erro" : `${errors} erros`}
-            </span>
-          )}
-        </button>
-      ))}
+    <div className="view-bar">
+      {columns && <ColumnToggle side="left" name="a coluna de peças e estrutura" />}
+      <div className="tabs view-tabs" role="tablist" aria-label="Vistas do projeto">
+        {TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={state.tab === tab.id}
+            className={state.tab === tab.id ? "tab active" : "tab"}
+            data-testid={`view-tab-${tab.id}`}
+            onClick={() => dispatch({ type: "tab", tab: tab.id })}
+          >
+            {tab.label}
+            {tab.id === "eletrica" && errors > 0 && (
+              <span className="count bad" data-testid="view-tab-errors">
+                {errors === 1 ? "1 erro" : `${errors} erros`}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+      <span className="view-name" title={state.doc?.robot.name}>{state.doc?.robot.name}</span>
+      {columns && <ColumnToggle side="right" name="a coluna de propriedades" />}
     </div>
   );
 }
@@ -70,6 +100,10 @@ function Workspace() {
   const inShop = doc !== null && state.tab === "oficina";
   // Na multidao a cena usa a largura toda: as colunas ficam montadas, so escondidas.
   const inCrowd = doc !== null && state.tab === "multidao";
+  // Sem robo a coluna da esquerda fica: as abas, com o botao de abrir, ainda nao existem.
+  const collapsed = useCollapsed();
+  const hideLeft = inCrowd || (doc !== null && collapsed.left);
+  const hideRight = inCrowd || collapsed.right;
   useShopBuild(shop, shopDispatch);
   const { pending, clearPending } = useDesktop();
   const { openProject } = useProjectActions();
@@ -161,14 +195,14 @@ function Workspace() {
 
   return (
     <div
-      className={inCrowd ? "app alone" : doc ? "app" : "app empty"}
+      className={["app", inCrowd ? "alone" : doc ? "" : "empty", hideLeft ? "no-left" : "", hideRight ? "no-right" : ""].filter(Boolean).join(" ")}
       data-testid="app"
       data-revision={state.revision}
       data-checked={state.checkedRevision}
       data-wiring={state.wiringRevision}
     >
       <TopBar />
-      <aside className="column left" hidden={inCrowd}>
+      <aside className="column left" data-side="left" hidden={hideLeft}>
         {inShop ? (
           <ShopLeft />
         ) : (
@@ -194,7 +228,7 @@ function Workspace() {
         {doc && state.tab === "3d" && <Dock />}
       </main>
       {doc && (
-        <aside className="column right" hidden={inCrowd}>
+        <aside className="column right" data-side="right" hidden={hideRight}>
           {inShop ? (
             <ShopRight />
           ) : (

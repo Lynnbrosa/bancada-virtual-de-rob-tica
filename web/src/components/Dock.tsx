@@ -3,6 +3,7 @@
 
 import { Pause, Play, Trash2 } from "lucide-react";
 import { lastTime, sim, useCursor, useSim } from "../sim";
+import { useRunSettings, useRunSim } from "../simRun";
 import { useStore } from "../state/store";
 import type { Snapshot, Verdict } from "../types";
 import { marginText, num } from "../units";
@@ -16,8 +17,25 @@ export function Timeline() {
   const { state, dispatch } = useStore();
   const end = lastTime();
   const has = s.frames.length > 0;
+  const { run, busy } = useRunSim();
+  const { duration } = useRunSettings();
   return (
     <div className="timeline" data-testid="timeline">
+      {busy ? (
+        <button type="button" className="button timeline-run" data-testid="timeline-stop" onClick={() => sim.stop()}>
+          Parar
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="button primary timeline-run"
+          title={`Simular ${duration} s no cenário da coluna da direita`}
+          data-testid="timeline-run"
+          onClick={run}
+        >
+          Simular
+        </button>
+      )}
       <IconButton
         label={s.playing ? "Pausar" : "Reproduzir"}
         disabled={!has}

@@ -127,7 +127,7 @@ export function Tree() {
   };
 
   return (
-    <Panel title="Estrutura" testId="tree" className="tree">
+    <Panel title="Estrutura" testId="tree" className="tree" collapsible>
       <TreeGroup
         title="Corpos"
         kind="body"
@@ -174,7 +174,7 @@ export function BomPanel() {
   if (!bom) return null;
   const stale = state.checkedRevision !== state.revision;
   return (
-    <Panel title="Lista de materiais" testId="bom" className={stale ? "stale" : ""}>
+    <Panel title="Lista de materiais" testId="bom" className={stale ? "stale" : ""} collapsible>
       <table className="table compact">
         <thead>
           <tr>

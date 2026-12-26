@@ -13,15 +13,15 @@ import { categoryLabel, categorySlot, mountTypeLabel } from "../categories";
 import { refit, type FitTarget } from "../fit";
 import { partSolids, placementMatrix } from "../partGeometry";
 import { usePartModel } from "../partModel";
-import { bodyLook, LOOK, partLook, type Look } from "../sceneLook";
+import { bodyLook, bodyRole, LOOK, partLook } from "../sceneLook";
 import { frameAtCursor, useCursor, useSim } from "../sim";
 import { useSolidMeshes } from "../solidMesh";
 import { structureKey, useStore } from "../state/store";
 import { useTheme, type Theme } from "../theme";
-import type { EnvelopeShape, Geom, Mount, MountPointInfo, Part, Scene } from "../types";
-import { bodyLocalToRobot, mmVec, mountLocal, mulVec, num, parsePose, type Vec3 } from "../units";
+import type { EnvelopeShape, Geom, Mount, MountPointInfo, Part, Robot, Scene } from "../types";
+import { bodyLocalToRobot, mmVec, mountLocal, mulVec, num, parseLength, parsePose, type Vec3 } from "../units";
 import { newMount, PART_MIME, usePlaceByFit } from "./Catalog";
-import { datumOf, Mat, MatNumbers, RampAngle, Surroundings, Travel, WheelDress } from "./SceneDress";
+import { datumOf, Mat, MatNumbers, PropellerBlades, RampAngle, Surroundings, Travel, WheelDress } from "./SceneDress";
 import { ICON, IconButton } from "./ui";
 import { CheckWaiting } from "./Waiting";
 
@@ -47,7 +47,10 @@ function quat(q: number[]): THREE.Quaternion {
   return new THREE.Quaternion(q[1], q[2], q[3], q[0]);
 }
 
-function GeomMesh({ geom, look, edge }: { geom: Geom; look: Look; edge: string | null }) {
+function GeomMesh({ geom, robot, edge }: { geom: Geom; robot: Robot | null; edge: string | null }) {
+  const role = bodyRole(robot, geom);
+  const propeller = role === "helice" ? robot?.bodies.find((b) => b.name === geom.body)?.propeller : null;
+  const diameter = propeller ? parseLength(propeller.diameter) : null;
   const meshGeometry = useMemo(() => {
     if (geom.shape !== "mesh" || !geom.vertices || !geom.faces) return null;
     const g = new THREE.BufferGeometry();
@@ -70,11 +73,12 @@ function GeomMesh({ geom, look, edge }: { geom: Geom; look: Look; edge: string |
         {geom.shape === "box" && <boxGeometry args={[2 * a, 2 * b, 2 * c]} />}
         {geom.shape === "cylinder" && <cylinderGeometry args={[a, a, 2 * b, 48]} />}
         {geom.shape === "sphere" && <sphereGeometry args={[a, 32, 16]} />}
-        <meshStandardMaterial {...look} />
+        <meshStandardMaterial {...bodyLook(role)} />
         {/* Com luz e sombra a forma se le sozinha: aresta so para marcar a selecao. */}
         {edge !== null && geom.shape !== "mesh" && <Edges threshold={30} color={edge} raycast={noRaycast} />}
       </mesh>
-      {geom.shape === "cylinder" && <WheelDress radius={a} half={b} />}
+      {geom.shape === "cylinder" && role === "roda" && <WheelDress radius={a} half={b} />}
+      {propeller && diameter !== null && <PropellerBlades hub={a} radius={diameter / 2} hand={propeller.hand} />}
     </group>
   );
 }
@@ -663,7 +667,7 @@ function SceneView(props: {
                 <GeomMesh
                   key={k}
                   geom={g}
-                  look={bodyLook(g)}
+                  robot={robot ?? null}
                   edge={selected ? theme.accent : null}
                 />
               ))}

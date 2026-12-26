@@ -209,6 +209,44 @@ select {
   min-width: 0;
   min-height: 0;
 }
+/* Coluna recolhida: a do meio fica com a largura dela. */
+.app.no-left {
+  grid-template-columns: minmax(0, 1fr) 336px;
+}
+.app.no-right {
+  grid-template-columns: 288px minmax(0, 1fr);
+}
+.app.no-left.no-right {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* Abas do centro, com o botao de recolher de cada coluna na ponta do lado dela. */
+.view-bar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding: 0 4px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.view-bar .view-tabs {
+  border-bottom: 0;
+  padding: 0 4px;
+}
+.view-name {
+  display: none;
+}
+.column-toggle.end {
+  margin-left: auto;
+}
+.column-toggle[aria-expanded="false"] {
+  color: var(--accent);
+}
+/* Onde a tela parou depois de um clique que leva a outro lugar (reveal.ts). */
+.revealed {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
 
 /* --- paineis e formularios --- */
 .panel {
@@ -229,6 +267,35 @@ select {
 }
 .panel-body > * + * {
   margin-top: 8px;
+}
+summary.panel-head {
+  list-style: none;
+  cursor: pointer;
+  border-radius: 4px;
+}
+summary.panel-head::-webkit-details-marker {
+  display: none;
+}
+summary.panel-head:hover .panel-chevron {
+  color: var(--text);
+}
+.panel-chevron {
+  flex: none;
+  color: var(--text3);
+}
+details:not([open]) > .panel-head {
+  margin-bottom: 0;
+}
+details:not([open]) > .panel-head .panel-chevron {
+  transform: rotate(-90deg);
+}
+.panel-body > h3.sub {
+  margin-top: 16px;
+}
+/* Texto longo pede a largura toda da coluna: o rotulo vai em cima. */
+.full-row .row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
 }
 .row {
   display: grid;
@@ -583,6 +650,18 @@ select {
   align-items: center;
   gap: 6px;
   margin: 8px 0 4px;
+}
+.palette-picked {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.palette-empty {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
 }
 .palette-filters {
   display: flex;
@@ -1059,6 +1138,9 @@ td.best {
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   flex: none;
+}
+.timeline-run {
+  min-width: 88px;
 }
 .scrubber {
   flex: 1;
@@ -1691,6 +1773,10 @@ td.best {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.pin-missing {
+  font-weight: 600;
+  color: var(--bad);
+}
 .pin.erro .pin-name {
   color: var(--bad);
 }
@@ -1733,6 +1819,10 @@ td.best {
 .finding:hover {
   background: var(--hover);
 }
+.finding-step {
+  display: block;
+  color: var(--text2);
+}
 .finding-kind {
   display: inline-flex;
   align-items: center;
@@ -1766,6 +1856,9 @@ td.best {
 .facts dd {
   text-align: right;
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+.flags-off {
+  margin-top: 8px;
 }
 .facts .flag-on {
   color: var(--bad);
@@ -1852,6 +1945,43 @@ td.best {
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   flex: none;
+}
+.shop-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+/* Oficina vazia: por onde comecar, com os modelos a um clique. */
+.shop-start {
+  max-width: 640px;
+  max-height: 100%;
+  margin: 0 auto;
+  padding: 32px 24px;
+  overflow-y: auto;
+}
+.shop-start > p {
+  margin: 4px 0 16px;
+}
+.shop-start li + li {
+  margin-top: 8px;
+}
+.shop-start-item {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 12px 16px;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.shop-start-item:hover {
+  border-color: var(--accent);
+}
+.shop-start-title {
+  font-weight: 600;
 }
 .shop-state {
   color: var(--text2);
@@ -1945,9 +2075,9 @@ td.best {
   align-items: center;
 }
 .param-name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
   color: var(--text);
 }
 .param-value {
@@ -2177,6 +2307,30 @@ path.sketch-entity {
 @media (max-width: 1240px) {
   .app {
     grid-template-columns: 240px minmax(0, 1fr) 288px;
+  }
+  .app.no-left {
+    grid-template-columns: minmax(0, 1fr) 288px;
+  }
+  .app.no-right {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+  .app.no-left.no-right {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* A barra do topo nao tem lugar para o nome do robo: ele vai para o lado das abas. */
+  .view-name {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    padding: 0 4px;
+    text-align: right;
+    color: var(--text2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .timeline-time {
+    min-width: 0;
   }
   .row {
     grid-template-columns: 96px minmax(0, 1fr);

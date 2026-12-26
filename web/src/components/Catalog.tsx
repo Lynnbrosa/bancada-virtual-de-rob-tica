@@ -78,6 +78,10 @@ function Thumb({ part }: { part: Part }) {
   );
 }
 
+// Texto de busca sem acento e em minusculas: "bateria lipo" acha "LiPo", em
+// qualquer ordem das palavras.
+const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
 export function Palette() {
   const { state, dispatch } = useStore();
   const [query, setQuery] = useState("");
@@ -117,24 +121,27 @@ export function Palette() {
   }, [state.parts]);
 
   const groups = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const shown = state.parts.filter(
-      (p) =>
-        (!category || p.category === category) &&
-        (!q || `${p.id} ${p.model} ${p.manufacturer} ${categoryLabel(p.category)}`.toLowerCase().includes(q)),
-    );
+    const words = plain(query).split(/\s+/).filter(Boolean);
+    const shown = state.parts.filter((p) => {
+      if (category && p.category !== category) return false;
+      const text = plain(`${p.id} ${p.model} ${p.manufacturer} ${categoryLabel(p.category)}`);
+      return words.every((word) => text.includes(word));
+    });
     const byCategory = new Map<string, Part[]>();
     for (const p of shown) byCategory.set(p.category, [...(byCategory.get(p.category) ?? []), p]);
     return [...byCategory.entries()].sort(([a], [b]) => categoryLabel(a).localeCompare(categoryLabel(b)));
   }, [state.parts, query, category]);
   const shownCount = groups.reduce((n, [, parts]) => n + parts.length, 0);
 
-  // Corpo de destino: o corpo selecionado, ou o corpo da montagem selecionada.
+  // Corpo de destino: o corpo selecionado, ou o corpo da montagem selecionada. Sem
+  // selecao, o corpo base (o que nao e filho de nenhuma junta).
   const sel = state.selection;
-  const target =
+  const chosen =
     sel?.kind === "body" ? sel.name : sel?.kind === "mount" ? robot?.mounts?.find((m) => m.name === sel.name)?.body : undefined;
   const part = state.parts.find((p) => p.id === picked);
-  const targetBody = robot?.bodies.find((b) => b.name === target);
+  const targetBody =
+    robot?.bodies.find((b) => b.name === chosen) ??
+    robot?.bodies.find((b) => !(robot.joints ?? []).some((j) => j.child === b.name));
 
   const add = () => {
     if (!robot || !part || !targetBody) return;
@@ -176,7 +183,28 @@ export function Palette() {
         </select>
       </div>
       <div className="palette-list" data-testid="palette-list" data-count={shownCount}>
-        {groups.length === 0 && <p className="muted">Nenhuma peça encontrada.</p>}
+        {groups.length === 0 && (
+          <div className="palette-empty">
+            <p className="muted">
+              Nenhuma peça encontrada
+              {query.trim() && ` para "${query.trim()}"`}
+              {category && ` em ${categoryLabel(category)}`}.
+            </p>
+            {(query.trim() || category) && (
+              <button
+                type="button"
+                className="button"
+                data-testid="palette-clear"
+                onClick={() => {
+                  setQuery("");
+                  setCategory("");
+                }}
+              >
+                Mostrar todas as peças
+              </button>
+            )}
+          </div>
+        )}
         {groups.map(([group, parts]) => (
           <div key={group} className="palette-group">
             <h3>
@@ -227,16 +255,24 @@ export function Palette() {
           data-testid="add-part"
           onClick={add}
         >
-          Adicionar ao corpo selecionado
+          {part && targetBody ? `Adicionar a ${targetBody.name}` : "Adicionar ao robô"}
         </button>
+        {/* A peca escolhida pode estar fora da lista filtrada: o nome diz o que vai entrar. */}
+        {part && targetBody && (
+          <p className="palette-picked small" title={part.model}>
+            {part.model}
+          </p>
+        )}
         <p className="muted small">
           {!robot
             ? "Abra ou crie um robô para montar peças."
             : !part
               ? "Escolha uma peça, ou arraste-a para um corpo ou um ponto de fixação na vista 3D."
               : !targetBody
-                ? "Selecione um corpo na estrutura ou na vista 3D."
-                : `${part.model} entra no centro de ${targetBody.name}.`}
+                ? "Este robô ainda não tem corpo. Crie um em Corpos, na estrutura."
+                : targetBody.name === chosen
+                  ? `Entra no centro de ${targetBody.name}.`
+                  : `Entra no centro de ${targetBody.name}. Para mudar, selecione outro corpo na estrutura ou na vista 3D.`}
         </p>
         {part && (part.geometry?.mounts.length ?? 0) > 0 && targets.length > 0 && (
           <div className="palette-fit">
@@ -247,7 +283,7 @@ export function Palette() {
               data-testid="fit-target"
               onChange={(e) => setFitTarget(e.target.value)}
             >
-              <option value="">Encaixar em um ponto de fixação</option>
+              <option value="">Ponto de fixação</option>
               {targets.map((t, i) => (
                 <option key={t.label} value={String(i)}>
                   {t.label}

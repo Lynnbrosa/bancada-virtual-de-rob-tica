@@ -4,6 +4,7 @@ import { Play, Square } from "lucide-react";
 import { useState } from "react";
 import { api, download, errorsOf } from "../api";
 import { sim, useSim } from "../sim";
+import { setRunSettings, useRunSettings, useRunSim } from "../simRun";
 import type { Op, Path } from "../state/ops";
 import { useStore } from "../state/store";
 import type { Json } from "../types";
@@ -62,26 +63,13 @@ const STATUS_TEXT: Record<string, string> = {
 export function ScenarioPanel() {
   const { state, dispatch } = useStore();
   const s = useSim();
-  const [duration, setDuration] = useState("5");
-  const [throttle, setThrottle] = useState("1");
+  const { duration, throttle } = useRunSettings();
+  const { run, busy } = useRunSim();
   const doc = state.doc;
   if (!doc) return null;
   const world = (doc.scenario.world ?? {}) as Json;
   const set = (path: Path, value: unknown, label: string) =>
     dispatch({ type: "edit", label, ops: [{ op: "set", entity: "scenario", name: "", path, value } as Op] });
-  const busy = s.status === "connecting" || s.status === "running";
-
-  const run = () => {
-    const d = numeric(duration);
-    const th = numeric(throttle);
-    if (typeof d !== "number" || typeof th !== "number") {
-      dispatch({ type: "notice", errors: [{ where: "simulação", message: "duração e comando têm que ser números" }] });
-      return;
-    }
-    dispatch({ type: "view", view: "sim" });
-    dispatch({ type: "dock", dock: "charts" });
-    sim.start(doc, d, th, state.revision);
-  };
 
   const setType = (type: string) => {
     if (type === world.type || type in WORLDS) return;
@@ -94,8 +82,9 @@ export function ScenarioPanel() {
 
   const summary = s.end?.summary;
   const flags = (s.end?.flags ?? {}) as Record<string, boolean>;
+  const quiet = Object.keys(flags).filter((key) => !flags[key]);
   return (
-    <Panel title="Cenário e simulação" testId="sim-panel">
+    <Panel title="Cenário e simulação" testId="sim-panel" collapsible>
       <SelectRow
         label="Piso"
         testId="scenario-world"
@@ -135,7 +124,7 @@ export function ScenarioPanel() {
             aria-label="Duração em segundos"
             value={duration}
             data-testid="sim-duration"
-            onChange={(e) => setDuration(e.target.value)}
+            onChange={(e) => setRunSettings({ duration: e.target.value })}
           />
         </div>
       </div>
@@ -148,7 +137,7 @@ export function ScenarioPanel() {
             aria-label="Comando dos motores, de -1 a 1"
             value={throttle}
             data-testid="sim-throttle"
-            onChange={(e) => setThrottle(e.target.value)}
+            onChange={(e) => setRunSettings({ throttle: e.target.value })}
           />
         </div>
       </div>
@@ -183,9 +172,7 @@ export function ScenarioPanel() {
             <dd>{num(summary.peak_battery_current)} A</dd>
             <dt>Terminou em pé</dt>
             <dd>{summary.upright ? "sim" : "não, tombou"}</dd>
-            {Object.entries(flags).map(([key, on]) => (
-              <FlagRow key={key} label={FLAGS[key] ?? key} on={Boolean(on)} />
-            ))}
+            {Object.keys(flags).map((key) => flags[key] && <FlagRow key={key} label={FLAGS[key] ?? key} />)}
           </dl>
           {Object.keys(FLAG_HELP).map(
             (key) =>
@@ -194,6 +181,11 @@ export function ScenarioPanel() {
                   {FLAG_HELP[key]}
                 </p>
               ),
+          )}
+          {quiet.length > 0 && (
+            <p className="muted small flags-off">
+              Não ocorreu: {quiet.map((key) => FLAGS[key] ?? key).join(" · ")}
+            </p>
           )}
           {s.end!.notes.length > 0 && (
             <>
@@ -211,11 +203,11 @@ export function ScenarioPanel() {
   );
 }
 
-function FlagRow({ label, on }: { label: string; on: boolean }) {
+function FlagRow({ label }: { label: string }) {
   return (
     <>
       <dt>{label}</dt>
-      <dd className={on ? "flag-on" : ""}>{on ? "sim" : "não"}</dd>
+      <dd className="flag-on">sim</dd>
     </>
   );
 }
@@ -269,9 +261,12 @@ export function MissionPanel() {
   };
 
   return (
-    <Panel title="Missão e vereditos" testId="mission-panel">
+    <Panel title="Missão e vereditos" testId="mission-panel" collapsible>
       <p className="muted small">O que o robô tem que fazer. Campo vazio deixa o teste dele sem veredito.</p>
-      <FieldRow label="Nome" mono={false} value={text(mission.name)} onCommit={(t) => set(["name"], t, "nome da missão")} />
+      <div className="full-row">
+        <FieldRow label="Nome da missão" mono={false} value={text(mission.name)} onCommit={(t) => set(["name"], t, "nome da missão")} />
+      </div>
+      <h3 className="sub">Trabalho</h3>
       <FieldRow
         label="Inclinação de trabalho"
         value={text(mission.slope)}
@@ -297,6 +292,7 @@ export function MissionPanel() {
           onCommit={(v) => set(["payload", "position"], v, "posição da carga")}
         />
       )}
+      <h3 className="sub">Metas</h3>
       {opt("min_max_incline", "Subir pelo menos", "ex.: 20 deg")}
       {opt("min_speed", "Velocidade mínima", "ex.: 0.5 m/s")}
       {opt("min_autonomy_time", "Autonomia (tempo)", "ex.: 20 min")}
@@ -333,6 +329,7 @@ export function MissionPanel() {
           />
         </div>
       </div>
+      <h3 className="sub">Cálculo</h3>
       <div className="row">
         <span className="row-label">Amostras do Monte Carlo</span>
         <div className="row-control">
